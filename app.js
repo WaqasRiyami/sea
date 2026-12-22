@@ -1,0 +1,217 @@
+/* The screens. Table first; tap a day for its curve and everything else about that day. */
+const WAVEY=['h','sh','sp','pw'],TABS=[['h','Height'],['sh','Swell'],['sp','Period'],['pw','Power'],['ws','Wind'],['fish','Fishing']],VIEWS=[['avg','Average'],['rng','Low to high'],['one','One model']];
+const SAY={h:['wave height','metres','m'],sh:['swell height','metres','m'],sp:['swell period','seconds','s'],pw:['wave power','kW per metre','kW'],ws:['wind speed','km/h','km/h']};
+Object.assign(S,{tab:'h',view:'avg',full:false,page:'',day:null,wm:'ecmwf_wam',xm:'ecmwf_ifs',y:0,flash:''});
+const big=matchMedia('(min-width:940px)');
+
+const svg=(w,h,p,c='')=>`<svg${c&&` class="${c}"`} width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const I={ok:svg(16,16,'<path d="M2.5 8.5l3.6 3.6L13.5 4" stroke-width="2.3"/>'),no:svg(16,16,'<path d="M4 8h8" stroke-width="2.2"/>','no'),bad:svg(16,16,'<path d="M8 2.5v6.5M8 13v.2" stroke-width="2.5"/>','bad'),
+  l:svg(11,18,'<path d="M9 2L2 9l7 7" stroke-width="2.2"/>'),r:svg(11,18,'<path d="M2 2l7 7-7 7" stroke-width="2.2"/>'),turn:svg(20,20,'<path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6M16.5 2.5v4h-4" stroke-width="1.9"/>')};
+const arrow=d=>`<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path transform="rotate(${Math.round(d+180)%360} 6 6)" d="M6 0l4 11-4-2.5L2 11z" fill="currentColor"/></svg>`;
+const KEY='<span class="key"></span>';
+const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);
+
+/* ---------- which model is on screen in "One model" ---------- */
+const wavey=()=>S.tab!=='ws',waveId=()=>wavey()||MODEL[S.wm].pair===S.xm?S.wm:null,windId=()=>wavey()?MODEL[S.wm].pair:S.xm;
+const modelFor=m=>AIRY[m]?windId():waveId(),chosen=()=>wavey()?S.wm:S.xm;
+function choose(id){
+  if(MODEL[id].pair){S.wm=id;S.xm=MODEL[id].pair;return}
+  S.xm=id;const w=WAVE.find(m=>m.pair===id&&AREAS[S.area].w[m.id]);if(w&&MODEL[S.wm].pair!==id)S.wm=w.id}
+
+/* ---------- pieces ---------- */
+const cols=()=>S.full?FULL:SHORT;
+const past=(d,h)=>slotMs(d,h)+3*H<now();
+const fmt=(m,x)=>{const dp=M[m].dp;return x.toFixed(x>=99.95?0:x>=9.995&&dp>1?1:dp)};
+const dayName=(d,short)=>{const p=parts(d);return d===today()?'Today':`${p.w} ${p.n}${short?'':' '+p.m}`};
+const weekend=d=>parts(d).k>4;
+const when=ms=>iso(mct(ms))===today()?hm(ms):stamp(ms);
+const none='<td class="e">–</td>';
+function cell(m,t,dim){
+  const st=M[m].step,k=v=>dim?'o':'k'+shade(v,st);
+  if(S.view==='one'){const id=modelFor(m),v=id&&own(id,m,t);return v==null?none:`<td class="${k(v)}">${filled(id,t)?'≈':''}${fmt(m,v)}</td>`}
+  const a=vals(m,t);if(!a.length)return none;
+  const w=isWide(m,a),x=w?' x':'',n=` <small>${a.length}</small>${w?'<span class="vh">, models disagree</span>':''}`;
+  if(S.view==='rng')return`<td class="${dim?'o':'p'}${x}"><span>${fmt(m,Math.min(...a))}</span><i>–</i><span>${fmt(m,Math.max(...a))}</span>${n}</td>`;
+  const v=mean(a);return`<td class="${k(v)}${x}">${fmt(m,v)}${n}</td>`}
+const head=(l,c)=>`<thead><tr><th scope="col">${l}</th>${c.map(x=>`<th scope="col">${x}</th>`).join('')}</tr></thead>`;
+const rowHead=d=>`<th scope="row"${weekend(d)?' class="w"':''}><button data-do="day:${d}" data-k="d${d}">${dayName(d,S.full&&S.tab!=='fish')}</button></th>`;
+const style=()=>(S.full?' f':'')+(S.view==='rng'||(S.full&&S.view==='avg')?' st':'')+(S.full&&S.view==='rng'?' rg':'');
+const fullBtn=()=>`<button class="fd" data-do="full" data-k="full">${S.full?'04 to 13':'Full day'}</button>`;
+
+function table(){
+  const m=S.tab,dd=days(),c=cols(),says=S.view==='avg'?`Average ${SAY[m][0]}, ${SAY[m][1]}`:S.view==='rng'?`Lowest to highest model, ${SAY[m][0]} in ${SAY[m][1]}`:`${MODEL[chosen()].name}, ${SAY[m][0]} in ${SAY[m][1]}`;
+  const mid=S.view==='one'&&dd.some(d=>c.some(h=>own(modelFor(m),m,key(d,h))!=null&&filled(modelFor(m),key(d,h))));
+  return`<table class="t g${style()}"><caption class="vh">${says}, for each day and hour, Muscat time.${S.view==='one'?'':' The second number is how many models were used.'}</caption>${head(mid?(S.full?'≈ filled':'≈ filled in'):S.full?'Day':'Tap a day',c.map(p2))}<tbody>${dd.map(d=>`<tr data-do="day:${d}">${rowHead(d)}${c.map(h=>cell(m,key(d,h),past(d,h))).join('')}</tr>`).join('')}</tbody></table>`}
+
+const COLS=[['all','All fish'],['tuna','Tuna, mahi'],['king','Kingfish'],['hamm','Hammour']];
+const rate=(r,k)=>{const x=k==='all'?r.all:r.g[k];if(x==null)return'<td class="L">Closed</td>';const w=word(x,k==='all'?r.k:k);return`<td class="${w[0]}">${w}</td>`};
+function fishTable(){
+  return`<table class="t g fi"><caption class="vh">Fishing activity for each day: high, medium or low.</caption>${head('Tap a day',COLS.map(x=>x[1]))}<tbody>${days().map(d=>{const r=fish(d);return`<tr data-do="day:${d}">${rowHead(d)}${r?COLS.map(([k])=>rate(r,k)).join(''):'<td colspan="4" class="e">No wind data for this day</td>'}</tr>`}).join('')}</tbody></table>`}
+function fishDay(d){
+  const r=fish(d);if(!r)return`<h2 class="sec">Fishing activity</h2><p class="txt">The wind forecast is missing for this day, so there is no rating.</p>`;
+  const calm=r.wind<10?'light, which helps':r.wind<16?'moderate':'strong, which lowers the rating',ph=phaseOn(d),t=sstAt(key(d,10));
+  return`<h2 class="sec">Fishing activity</h2><table class="t fi one"><thead><tr>${COLS.map(x=>`<th scope="col">${x[1]}</th>`).join('')}</tr></thead><tbody><tr>${COLS.map(([k])=>rate(r,k)).join('')}</tr></tbody></table>
+  <p class="txt gap">Wind from 04:00 to 13:00 averages ${r.wind.toFixed(0)} km/h: ${calm}. Moon ${Math.round(r.mo.lit*100)}% lit, ${phaseName(r.mo.f)}${ph?` (${ph.toLowerCase()} today)`:''}. Tuna and mahi do best from new moon to first quarter, kingfish on dark nights, hammour around the quarter moons.${t?` Sea ${t.toFixed(1)} °C: kingfish catches peaked near 27 °C in one study, and hammour prefers about 24 to 29 °C.`:''} Feeding usually peaks around first light and dusk (${sun(d,-6).join(' and ')}).</p>`}
+
+/* the line above a table: what the numbers are, or the model picker with its proof */
+function proofLine(id){
+  const m=MODEL[id],st=S.G.st[id],p=(st&&st.same)||{state:'none'},o=S.G.wave[id];
+  if(!st||(!st.use&&S.busy&&!st.t))return['no','Loading'];
+  if(!st.use)return['bad','Left out now: '+st.why];
+  if((S.tab==='sh'||S.tab==='sp')&&o&&!o.swell)return['no',`${m.own.replace(/\u2019s$/,'')} gives no swell. Pick another.`];
+  if(p.state==='same')return['ok',S.tab==='pw'?`From ${m.own} own height and period`:`Same as ${m.own} own file, checked ${when(p.at)}`];
+  if(p.state==='bad')return['bad',`Differs from ${m.own} own file, see Models`];
+  if(p.state==='newer')return['no','New run, not checked yet'];
+  return['no','Not checked against the original']}
+function caption(){
+  const m=S.tab;if(m==='fish')return`<div class="cap"><p><b>Fishing activity for each day.</b> A hint from the moon and the wind, not a promise.</p></div>`;
+  if(S.view==='one'){const a=AREAS[S.area],L=wavey()?WAVE.filter(x=>a.w[x.id]):WIND.filter(x=>a.x[x.id]),[c,t]=proofLine(chosen());
+    return`<div class="cap"><select class="sel" id="one" aria-label="Model" data-k="one">${L.map(x=>`<option value="${x.id}"${x.id===chosen()?' selected':''}>${x.short||x.name}</option>`).join('')}</select><p class="same ${c}">${I[c]}<span>${t}</span></p>${fullBtn()}</div>`}
+  return`<div class="cap"><p><b>${S.view==='avg'?`Average ${SAY[m][0]}`:'Lowest to highest model'}, ${SAY[m][1]}.</b> Small number: models used.${KEY}They disagree widely.</p>${fullBtn()}</div>`}
+function footnote(){
+  const m=S.tab,o=[],id=chosen(),st=S.G.st[id];
+  if(S.view==='one'&&m!=='fish'){
+    if(MODEL[id].six)o.push(`≈ means filled in: ${MODEL[id].own.replace(/\u2019s$/,'')} gives a value only every 6 hours after day 6.`);
+    if(m==='sh'&&S.G.wave[id]&&S.G.wave[id].swell)o.push('This is the model\u2019s main swell, exactly as published. The average adds up all its swells.');
+    if(m==='sp'&&MODEL[id].peak)o.push('GFS publishes peak periods, which are longer. They are multiplied by 0.9 before averaging.');
+    if(m==='pw')o.push('Worked out from this model\u2019s height and period. No model publishes power here.')}
+  if(S.view!=='one'&&(m==='sh'||m==='sp'))o.push('Up to four models: ECMWF gives no swell here.');
+  if(m==='fish')o.push('Made from the wind (04:00 to 13:00) and the moon. It has not been checked against catches in Oman.');
+  return`<div class="foot">${o.length?`<p>${o.join(' ')}</p>`:''}<p>${AREAS[S.area].name} is read ${AREAS[S.area].spot}. All times are Muscat time.</p><p><button class="ln" data-do="help" data-k="help">What the numbers mean</button></p></div>`}
+
+/* ---------- a day ---------- */
+const DAY1=[['h','Wave height','m'],['sh','Swell','m'],['sp','Swell period','s'],['pw','Power','kW/m'],['ws','Wind','km/h'],['wg','Gusts','km/h'],['wdir','Wind from',''],['wd','Waves from','']];
+const DAY2=[['sd','Swell from',''],['wp','Wave period','s'],['tide','Tide level','m'],['sst','Sea temp','°C'],['rain','Rain','mm in 3 h'],['p','Pressure','hPa'],['vis','Visibility','km']];
+const DP={wp:1,rain:1,p:0,vis:0};
+function dayCell(m,t,dim){
+  const c=dim?'o':'p',one=S.view==='one',id=modelFor(m);
+  if(M[m])return cell(m,t,dim);
+  if(m==='tide'){const v=level(keyMs(t));return v==null?none:`<td class="${c}">${v>=.05?'+':v<=-.05?'−':''}${Math.abs(v).toFixed(1)}</td>`}
+  if(m==='sst'){const v=sstAt(t);return v==null?none:`<td class="${c}">${v.toFixed(1)}</td>`}
+  const a=one?[id?own(id,m,t):null].filter(x=>x!=null):vals(m,t);if(!a.length)return none;
+  const n=one?'':` <small>${a.length}</small>`,ab=one&&filled(id,t)?'≈':'';
+  if(m==='wdir'||m==='wd'||m==='sd'){const x=spin(a),w=a.length>1&&x.r<.7;return`<td class="${c}${w?' x':''}">${a.length>1&&x.r<.3?'mixed':arrow(x.d)+PT[Math.round(x.d/22.5)%16]}${n}${w?'<span class="vh">, models disagree</span>':''}</td>`}
+  const f=v=>(m==='vis'?v/1e3:v).toFixed(DP[m]);
+  return S.view==='rng'?`<td class="${c}"><span>${f(Math.min(...a))}</span><i>–</i><span>${f(Math.max(...a))}</span>${n}</td>`:`<td class="${c}">${ab}${f(mean(a))}${n}</td>`}
+function dayTable(d,rows,label){
+  if(S.view==='one'&&!waveId())rows=rows.filter(([m])=>AIRY[m]||m==='tide'||m==='sst');
+  return`<table class="t d${style()}"><caption class="vh">${label}, ${nice(d)}</caption>${head('<span class="vh">Measure</span>',cols().map(p2))}<tbody>${rows.map(([m,n,u])=>`<tr><th scope="row">${n}${u?` <small>${m==='wp'&&S.view==='one'&&waveId()&&MODEL[waveId()].peak?'s, peak':u}</small>`:''}</th>${cols().map(h=>dayCell(m,key(d,h),past(d,h))).join('')}</tr>`).join('')}</tbody></table>`}
+function facts(d){
+  const[r,s]=sun(d,-.833),[l]=sun(d,-6),t=tides(d),mo=moon(slotMs(d,10)),ph=phaseOn(d),j=a=>a&&a.length?a.join(', '):'–';
+  return`<dl class="facts">${[['First light',l],['Sunrise, sunset',`${r}, ${s}`],['High tide, about',j(t&&t.hi)],['Low tide, about',j(t&&t.lo)],['Moon',ph||`${Math.round(mo.lit*100)}% lit, ${phaseName(mo.f)}`]].map(([a,b],i)=>`<div${i===4?' class="wide"':''}><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`}
+function strip(d){return`<div class="days">${days().map(x=>{const p=parts(x);return`<button data-do="day:${x}" data-k="s${x}" aria-pressed="${x===d}" aria-label="${p.w[0]} ${p.n}, ${dayName(x)}"${weekend(x)?' class="w"':''}><span>${p.w[0]}</span> <span>${p.n}</span></button>`}).join('')}</div>`}
+function dayScreen(d,alone){
+  const dd=days(),i=dd.indexOf(d),fishy=S.tab==='fish',one=S.view==='one',w=waveId(),x=windId();
+  const lines=one?'Bright: this model. Dashed: average. Band: all models.':`Line: average ${SAY[fishy?'h':S.tab][0]}, ${SAY[fishy?'h':S.tab][1]}. Band: lowest to highest model.`;
+  const cap=fishy?'':alone&&one?caption()+`<p class="txt line">${lines}</p>`:`<div class="cap"><p>${lines}</p>${alone?fullBtn():''}</div>`;
+  const who=one?`<p class="txt line">${w?`Waves: ${MODEL[w].name}. `:''}Wind and weather: ${MODEL[x].name}.${w?'':' It has no waves here.'}</p>`:'';
+  return cap+(fishy?'':'<div class="pic" id="pic"></div>')+strip(d)+
+    `<div class="dh"><button data-do="day:${dd[i-1]||''}" data-k="prev" aria-label="Day before"${i?'':' disabled'}>${I.l}</button><h2>${d===today()?'Today, ':''}${nice(d)}</h2><button data-do="day:${dd[i+1]||''}" data-k="next" aria-label="Day after"${i<dd.length-1?'':' disabled'}>${I.r}</button></div>`+
+    (fishy?fishDay(d)+facts(d)+`<div class="cap"><p>Waves and wind on this day.</p>${fullBtn()}</div>`:'')+who+dayTable(d,DAY1,'Waves and wind')+(fishy?'':facts(d))+dayTable(d,DAY2,'More for this day')+(fishy?'':fishDay(d))+footnote()}
+const TICK={h:[.5,1,2,3,5,8],sh:[.5,1,2,3,5,8],sp:[3,5,8,10],pw:[2,5,10,20,50,100,200],ws:[10,20,30,50,80,120]};
+function curve(){ // 16 days at once: band from lowest to highest, line for the average, and the chosen model on top
+  const el=$('pic');if(!el)return;const m=S.tab,one=S.view==='one',id=one&&modelFor(m),dd=days(),W=Math.round(el.clientWidth)||384,ht=big.matches?190:Math.max(132,Math.min(172,innerHeight*.21))|0,T=10,B=ht-3,dw=W/16;
+  const P=[];dd.forEach((d,i)=>FULL.forEach((h,j)=>{const a=vals(m,key(d,h));if(a.length)P.push({n:i*8+j,x:(i+h/24)*dw,v:mean(a),lo:Math.min(...a),hi:Math.max(...a),o:one?own(id,m,key(d,h)):null})}));
+  if(!P.length){el.innerHTML='<p class="txt line">No numbers yet.</p>';return}
+  const top=Math.max(...P.map(p=>Math.max(p.hi,p.o||0))),s=TICK[m].find(s=>3*s>=top)||Math.ceil(top/3),y=v=>(B-(B-T)*Math.min(v/(3*s),1)).toFixed(1),x=p=>p.x.toFixed(1),u=SAY[m][2];
+  const runs=[];P.forEach((p,i)=>{if(!i||p.n-P[i-1].n>2)runs.push([]);runs[runs.length-1].push(p)});
+  const line=(f,q=P)=>{let d='',on=false,last=-9;for(const p of q){const v=f(p);if(v==null)continue;d+=(p.n-last>2?'M':'L')+x(p)+' '+y(v);last=p.n}return d};
+  const sel=dd.indexOf(S.day);
+  el.innerHTML=`<svg width="${W}" height="${ht}" viewBox="0 0 ${W} ${ht}" role="img" aria-label="${SAY[m][0]} for 16 days. ${one?`Bright line: ${MODEL[id]?MODEL[id].name:'this model'}. Dashed line`:'Line'}: average of all models. Band: lowest to highest model. The numbers are in the table below.">
+  ${dd.map((d,i)=>weekend(d)?`<rect class="cw" x="${(dw*i).toFixed(1)}" y="${T}" width="${dw.toFixed(1)}" height="${B-T}"/>`:'').join('')}${[1,2,3].map(k=>`<path class="cg" d="M0 ${y(k*s)}H${W}"/>`).join('')}
+  ${runs.map(q=>`<path class="cb${one?' lo':''}" d="${line(p=>p.hi,q)}${[...q].reverse().map(p=>`L${x(p)} ${y(p.lo)}`).join('')}Z"/>`).join('')}
+  <path class="${one?'cd':'cl'}" d="${line(p=>p.v)}"/>${one?`<path class="cl" d="${line(p=>p.o)}"/>`:''}
+  ${sel<0?'':`<rect class="cs" x="${(dw*sel+1).toFixed(1)}" y="1.5" width="${(dw-2).toFixed(1)}" height="${ht-3}"/>`}${[1,2,3].map(k=>`<text x="${W-6}" y="${(+y(k*s)+(k<3?-4:13)).toFixed(1)}">${+(k*s).toFixed(1)} ${u}</text>`).join('')}</svg>`}
+
+/* ---------- models, and what the numbers mean ---------- */
+function modelsScreen(){
+  const G=S.G,side=S.side||{},sc=side.score&&plain(side.score.models)&&num(side.score.avg)?side.score:null,v=side.status&&num(side.status.at)?side.status:null,all=[...WAVE,...WIND].map(m=>G.st[m.id]),can=all.filter(s=>!s.none),use=can.filter(s=>s.use);
+  const row=m=>{const s=G.st[m.id],f=s.f,p=s.same||{state:'none'},near=sc&&num(sc.models[m.id])?sc.models[m.id]:0;
+    const ic=!s.use?(s.none||s.wait?I.no:I.bad):p.state==='bad'?I.bad:p.state==='same'?I.ok:I.no;
+    const chk=!s.use?`<span class="${s.none||s.wait?'':'bad'}">${s.why}</span>`:p.state==='same'?`<span>Same as ${m.own} file</span>`:p.state==='bad'?`<span class="bad">Differs from ${m.own} file</span>`:p.state==='newer'?'<span>New run, not checked yet</span>':'<span>Not checked against the original</span>';
+    const more=[];if(s.use){const was=v&&plain(v.models)&&v.models[m.id];if(p.state==='same')more.push(`${p.n} numbers compared at ${when(p.at)}`);if(p.state==='bad')more.push(p.note?esc(p.note):`${p.off} of ${p.n} numbers differ, compared at ${when(p.at)}`);if(p.state==='newer'||p.state==='older')more.push(was&&was.state==='same'?`At the last check, ${when(was.at)}, they were the same`:`Last file read ${when(p.read)}`)}
+    if(f){more.push(`Covers until ${nice(iso(mct(f.end)))}`);if(f.part&&f.long)more.push(`This run reaches ${nice(iso(mct(f.part)))}; later days from the ${stamp(f.long)} run`)}
+    if(s.use)more.push(...s.notes);
+    return`<li>${ic}<b>${m.name}</b><span class="r">${f?(f.run?stamp(f.run):'Run unknown'):''}</span><i></i>${chk}<span class="r">${near?`within ${near.toFixed(2)} m`:''}</span>${more.length?`<span class="all">${more.join('. ')}.</span>`:''}</li>`};
+  return`<div class="page"><h1>Models: ${use.length} of ${can.length} in use</h1><p class="txt">Right: the run each model is showing now. The tick means its numbers equal the owner\u2019s own file, which this site reads by itself through the day.</p>
+  <p class="txt">Every model is also tested each time you refresh: right place, right time, right units, possible values, and new enough. One that fails is left out, and the reason is shown here.</p>
+  <h2 class="sec">Waves</h2>${sc?`<p class="txt gapb">\u201cWithin\u201d is how far each one usually was from waves measured by satellite off Muscat over the last ${sc.days} days. The average of all six: ${sc.avg.toFixed(2)} m.</p>`:''}<ul class="ml">${WAVE.map(row).join('')}</ul>
+  <h2 class="sec">Wind and weather</h2><ul class="ml">${WIND.map(row).join('')}</ul>
+  ${v?`<h2 class="sec">Automatic visits</h2><p class="txt">A robot opens this page like a phone, several times a day, and compares it with the owners\u2019 files. Last visit ${when(v.at)}: ${esc(v.note)}.</p>`:''}
+  <button class="big" data-do="help" data-k="help">What the numbers mean</button></div>`}
+function helpScreen(){
+  const m=S.tab==='fish'?'h':S.tab,st=M[m].step,a=AREAS[S.area];
+  return`<div class="page"><h1>What the numbers mean</h1>
+  <p class="txt">Shades for ${SAY[m][0]}, in ${SAY[m][1]}:</p><div class="scale">${st.map((s,i)=>`<span class="k${i}">${i?s+(i===6?'+':''):'0'}</span>`).join('')}</div>
+  <dl class="hl">${[['Small number','How many models were averaged or compared. Models look ahead for different lengths of time, so it drops from 6 to 2 towards the last days.'],
+  [KEY+' Pink corner','The models disagree widely: the lowest and highest are far apart for that hour.'],['≈ and –','≈ means the owner gives a value only every 6 hours that far ahead, and this hour is filled in between. A dash means nobody gives a number.'],
+  ['Height','The average of the highest third of the waves, with wind waves and swell together. A single wave can be about twice as high.'],
+  ['Swell','Waves that have travelled here from farther away. In Average and Low to high, all swells of a model are added together, so the number can be higher than \u201cSwell 1\u201d in other apps. In One model you see the main swell exactly as published. ECMWF gives no swell here, so up to four models are used.'],
+  ['Period','Seconds between one swell wave and the next. GFS publishes peak periods, which are longer; they are multiplied by 0.9 before averaging so all models can be compared.'],
+  ['Power','An estimate from height and period: 0.49 × height² × period, in kW for each metre along the wave.'],
+  ['Wind and arrows','Wind is 10 metres above the sea. Arrows point where the wind or sea is heading; the letters say where it comes from. \u201cMixed\u201d means the models point different ways.'],
+  ['Tide','Worked out in the page from ten months of readings at the Qurayyat tide gauge, so it needs no signal. In a test on days it had not seen, half the times were within 5 minutes and nine in ten within 17. Heights are above or below the average sea level, and weather can move them.'],
+  ['Where it is read',`${a.name}: ${a.spot}. Each model uses its closest real sea point, up to 12 km away.`],
+  ['Fishing activity','Each fish group gets its own rating, then the groups are averaged. Wind between 04:00 and 13:00 counts for half and the moon for the other half. High and Low are the best and worst 30% of days in a full year of Al Sifah sea wind and moon. It has not been checked against catches in Oman.'],
+  ['What the rating rests on','<a href="https://www.sciencedirect.com/science/article/abs/pii/S0165783607001634">Tuna and mahi</a> were caught best from new moon to first quarter, <a href="https://www.mdpi.com/2410-3888/10/6/257">kingfish</a> on dark nights, and a <a href="https://repository.library.noaa.gov/view/noaa/59593/noaa_59593_DS1.pdf">close relative of hammour</a> around the quarter moons. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2878315/">Calmer water went with better yellowfin catches</a>. These studies come from Australia, Vietnam and the Gulf of Mexico, and the moon effects are small. Pressure, tide and solunar tables are left out because the evidence is missing or conflicting.'],
+  ['Where the data comes from','<a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), which passes on the forecasts of ECMWF, NOAA, DWD, Météo-France, the UK Met Office and Environment Canada. MFWAM also uses Copernicus Marine Service information. Tide gauge: IOC Sea Level Station Monitoring Facility. Forecasts can be wrong.']].map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></div>`}
+
+/* ---------- putting it on screen ---------- */
+function notice(){
+  notice.quiet=false;
+  const D=S.data[S.area]||{m:{}},G=S.G,L=[...WAVE,...WIND].map(m=>G.st[m.id]),use=L.filter(s=>s.use),out=L.filter(s=>!s.use&&!s.none&&!s.wait),o=[];
+  if(G.clock)o.push('Your phone\u2019s date looks wrong, so the forecast service\u2019s date is used instead.');
+  if(!use.length)return o.concat(D.tried&&!S.busy?'Could not reach the forecast service. Check your connection, then press Refresh.':[]).join(' ');
+  const loud=()=>{notice.quiet=false},old=t=>Date.now()-t>18*H?' It is out of date.':'',src=use.some(s=>s.notes.some(x=>/own copy/.test(x)));
+  if(!S.busy&&D.tried&&D.t!==D.tried&&!src){const t=Math.min(...use.filter(s=>s.t).map(s=>s.t));return o.concat(`No connection. This is the saved copy from ${stamp(t)}.${old(t)}`).join(' ')}
+  notice.quiet=!o.length;
+  if(!S.busy)for(const[n,t,s]of G.behind){if(!s||Date.now()-t>9*H)loud();o.push(s?`The live service did not answer for ${n}: this is the site\u2019s own copy from ${when(t)}.${old(t)}`:`Could not refresh ${n}. Showing the saved copy from ${stamp(t)}.${old(t)}`)}
+  if(G.oldAll)loud(),o.push('Warning: the forecast service has not updated, so this data is out of date.');
+  const bad=use.filter(s=>s.same&&s.same.state==='bad');
+  if(bad.length&&!S.busy)loud(),o.push(`${bad.map(s=>s.m.name).join(' and ')} ${bad.length>1?'do':'does'} not match the owner\u2019s own file. See Models.`);
+  if(out.length&&!S.busy){loud();const w=out.filter(s=>WAVE.includes(s.m)).length,x=out.length-w,t=(n,k)=>n?`${n} ${k} model${n>1?'s':''}`:'';o.push(`${[t(w,'wave'),t(x,'wind')].filter(Boolean).join(' and ')} left out. See Models for the reason.`)}
+  const v=(S.side||{}).status;if(!S.busy&&!o.length&&v&&v.ok===false&&Date.now()-v.at<9*H)o.push(`The automatic check at ${when(v.at)} found something wrong. See Models.`);
+  return o.join(' ')}
+function progress(){ // the small line under the area name: always the time of the last refresh
+  const wt=WAVE.map(m=>S.G.st[m.id]).filter(s=>s&&s.use&&s.t).map(s=>s.t);
+  $('when').textContent=S.flash||(wt.length?'Refreshed '+stamp(Math.min(...wt)):S.busy?`Loading ${S.step}`:'Not loaded yet')}
+function draw(){
+  if(!S.G)return;const p=S.page,wide=big.matches,side=p==='models'||p==='help',dd=days(),fishy=S.tab==='fish';
+  if(!dd.includes(S.day))S.day=dd[0];
+  if(!AREAS[S.area].w[S.wm])S.wm=MODEL[S.wm].twin||'ecmwf_wam';
+  const a=document.activeElement,k=a&&a.dataset?a.dataset.k||a.dataset.do:'';
+  progress();$('area').value=S.area;$('back').hidden=!(side||(p==='day'&&!wide));$('refresh').classList.toggle('on',S.busy);
+  const can=[...WAVE,...WIND].map(m=>S.G.st[m.id]).filter(s=>!s.none),use=can.filter(s=>s.use),sure=!S.busy||use.length===can.length,bad=use.some(s=>s.same&&s.same.state==='bad');
+  $('mod').className='mod'+(sure&&(use.length<can.length||bad)?' late':'');$('mod').innerHTML=(sure?(use.length<can.length||bad?I.bad:I.ok):I.no)+`<span>${use.length} of ${can.length}<br>models</span>`;
+  $('tabs').hidden=side;$('tabs').innerHTML=TABS.map(([i,n])=>`<button data-do="tab:${i}" data-k="t${i}"${i===S.tab?' aria-current="true"':''}>${n}</button>`).join('');
+  $('views').hidden=side;$('views').innerHTML=fishy&&p!=='day'&&!wide?`<p>${season(today())}</p>`:VIEWS.map(([i,n])=>`<button data-do="view:${i}" data-k="v${i}" aria-pressed="${i===S.view}">${n}</button>`).join('');
+  const list=()=>caption()+(fishy?fishTable():table());
+  $('main').innerHTML=`<h1 class="vh">Muscat sea forecast, ${AREAS[S.area].name}</h1>`+(p==='models'?modelsScreen():p==='help'?helpScreen():wide?`<div class="duo"><section>${list()}${fishy?`<p class="foot">${season(today())}</p>`:''}</section><section>${dayScreen(S.day,false)}</section></div>`:p==='day'?dayScreen(S.day,true):list()+footnote());
+  if(side)$('main').querySelector('h1.vh').remove();
+  curve();const say=notice();$('msg').textContent=say;$('msg').className=notice.quiet?'quiet':'';
+  document.title=`${p==='models'?'Models':p==='help'?'What the numbers mean':(p==='day'?nice(S.day)+', ':'')+AREAS[S.area].name}: Muscat sea forecast`;
+  if(k&&document.activeElement===document.body){const e=[...document.querySelectorAll('[data-k],[data-do]')].find(e=>e.dataset.k===k)||[...document.querySelectorAll('[data-do]')].find(e=>e.dataset.do===k);if(e)e.focus({preventScroll:true})}}
+
+/* ---------- moving around: the phone's own back button works ---------- */
+function route(){const h=location.hash.slice(1),d=/^\d{4}-\d\d-\d\d$/.test(h);S.page=d?'day':h==='models'||h==='help'?h:'';if(d)S.day=h}
+function go(h,swap){const u=h?'#'+h:location.pathname+location.search;if(!S.page)S.y=scrollY;history[swap?'replaceState':'pushState']({in:swap?(history.state||{}).in:1},'',u);route();draw();if(!swap){scrollTo(0,0);$('main').focus({preventScroll:true})}}
+const back=()=>history.state&&history.state.in?history.back():(go('',true),scrollTo(0,0));
+addEventListener('popstate',()=>{route();draw();scrollTo(0,S.page?0:S.y)});
+if('scrollRestoration'in history)history.scrollRestoration='manual';
+const DO={
+  tab:v=>{S.tab=v;draw()},view:v=>{S.view=v;draw()},full:()=>{S.full=!S.full;draw()},
+  day:v=>{if(!v)return;S.day=v;if(big.matches&&S.page!=='day')draw();else go(v,S.page==='day')},
+  models:()=>go('models',S.page==='models'||S.page==='help'),help:()=>go('help',S.page==='models'||S.page==='help'),back};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(b&&!b.disabled){const i=b.dataset.do.indexOf(':'),f=i<0?b.dataset.do:b.dataset.do.slice(0,i);DO[f](i<0?'':b.dataset.do.slice(i+1));return}
+  const p=e.target.closest('#pic');if(p){const r=p.getBoundingClientRect(),d=days()[Math.min(15,Math.max(0,Math.floor((e.clientX-r.left)/r.width*16)))];if(d)DO.day(d)}});
+document.addEventListener('change',e=>{if(e.target.id==='one'){choose(e.target.value);draw()}});
+$('area').onchange=e=>{S.area=e.target.value;load(S.area)};
+const flash=t=>{S.flash=t;progress();setTimeout(()=>{S.flash='';progress()},2e3)};
+$('refresh').onclick=()=>{if(S.busy)return;const D=S.data[S.area]||{};if(!window.FAST&&D.t&&D.t===D.tried&&Date.now()-D.t<6e4&&Date.now()>=D.t)return flash('Already up to date');load(S.area)};
+let dayShown=today(),slot=0;
+const stale=()=>{if(document.hidden||S.busy)return;const t=(S.data[S.area]||{}).tried||0,h=Math.floor(Date.now()/H);if(Date.now()-t>18e5||Date.now()<t)load(S.area);else if(dayShown!==today()||h!==slot){dayShown=today();slot=h;draw()}};
+document.addEventListener('visibilitychange',stale);addEventListener('online',()=>{if(!S.busy)load(S.area)});setInterval(stale,6e4);
+big.addEventListener('change',draw);let rs;addEventListener('resize',()=>{clearTimeout(rs);rs=setTimeout(curve,120)});
+route();load(S.area);
+if('serviceWorker'in navigator&&isSecureContext&&/^http/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+window.SEA={S,vals,own,filled,level,sstAt,fish,season,moon,sun,tides,mean,spin,days,key,keyMs,load,judge,draw,WAVE,WIND,AREAS,MODEL}; // for checking numbers in the browser console
