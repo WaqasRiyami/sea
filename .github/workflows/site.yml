@@ -56,6 +56,13 @@ jobs:
       SITE: https://waqasriyami.github.io/sea/
     steps:
       - uses: actions/checkout@v7
+      - name: Is the public address switched on
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null | grep -q workflow; then echo "on=yes" >> "$GITHUB_OUTPUT"
+          else echo "on=no" >> "$GITHUB_OUTPUT"; echo "::notice::Not published yet. Choose Settings, Pages, Source: GitHub Actions."; fi
       - name: What is on the site now
         run: |
           mkdir -p old new
@@ -63,7 +70,7 @@ jobs:
           ls -la old
       - name: Is there anything to do this hour
         id: due
-        run: python3 tools/due.py old '${{ github.event_name }}'
+        run: python3 tools/due.py old '${{ github.event_name }}' '${{ steps.pages.outputs.on }}'
 
       - uses: actions/setup-python@v7
         if: steps.due.outputs.go == 'yes'
@@ -103,22 +110,14 @@ jobs:
         if: steps.due.outputs.go == 'yes'
         run: python tools/build.py new
 
-      - name: Is the public address switched on
-        id: pages
-        if: steps.due.outputs.go == 'yes'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null | grep -q workflow; then echo "on=yes" >> "$GITHUB_OUTPUT"
-          else echo "on=no" >> "$GITHUB_OUTPUT"; echo "::notice::Not published yet. Choose Settings, Pages, Source: GitHub Actions."; fi
       - uses: actions/upload-pages-artifact@v5
-        if: steps.pages.outputs.on == 'yes'
+        if: steps.due.outputs.go == 'yes' && steps.pages.outputs.on == 'yes'
         with:
           path: _site
       - uses: actions/deploy-pages@v5
-        if: steps.pages.outputs.on == 'yes'
+        if: steps.due.outputs.go == 'yes' && steps.pages.outputs.on == 'yes'
       - name: Is the new version live
-        if: steps.pages.outputs.on == 'yes'
+        if: steps.due.outputs.go == 'yes' && steps.pages.outputs.on == 'yes'
         run: python3 tools/after.py "$SITE" _site
 
       - uses: actions/upload-artifact@v7

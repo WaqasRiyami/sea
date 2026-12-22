@@ -1,5 +1,5 @@
 """Is there anything to do this hour? Only Python itself is needed, so most hours cost a few seconds.
-Usage: due.py FOLDER_WITH_WHAT_IS_ON_THE_SITE EVENT"""
+Usage: due.py FOLDER_WITH_WHAT_IS_ON_THE_SITE EVENT PUBLIC_ADDRESS_ON"""
 import json, os, pathlib, sys, time, urllib.request
 
 SEA = dict(ecmwf_wam='ecmwf_wam', ecmwf_wam025='ecmwf_wam025', ncep_gfswave016='ncep_gfswave016', ncep_gfswave025='ncep_gfswave025', gwam='dwd_gwam', meteofrance_wave='meteofrance_wave')
@@ -13,7 +13,14 @@ def load(p):
         return {}
 
 
-def main(folder, event):
+def say(go, score):
+    with open(os.environ.get('GITHUB_OUTPUT', os.devnull), 'a') as o:
+        o.write(f"go={'yes' if go else 'no'}\nscore={'yes' if score else 'no'}\n")
+
+
+def main(folder, event, on='yes'):
+    if event == 'schedule' and on != 'yes':
+        print('nothing to do until the public address is switched on'); return say(False, False)
     now, why = time.time() * 1000, []
     have, last, card = load(f'{folder}/originals.json').get('models', {}), load(f'{folder}/status.json').get('at', 0), load('data/score.json').get('made', 0)
     if event != 'schedule':
@@ -27,12 +34,11 @@ def main(folder, event):
                     run = json.load(r)['last_run_initialisation_time'] * 1000
             except (OSError, ValueError, KeyError) as e:
                 print('no answer about', m, e); continue
-            if have.get(m, {}).get('run') != run and m != 'meteofrance_arpege_world':  # ARPEGE has no open file to compare with
+            if have.get(m, {}).get('run') != run:
                 why.append(f'new run of {m}')
     score = now - card > 6.5 * 864e5
     print('go:' if why else 'nothing new', ', '.join(why), '| report card due' if score else '')
-    with open(os.environ.get('GITHUB_OUTPUT', os.devnull), 'a') as o:
-        o.write(f"go={'yes' if why else 'no'}\nscore={'yes' if score else 'no'}\n")
+    say(why, score)
 
 
 if __name__ == '__main__':

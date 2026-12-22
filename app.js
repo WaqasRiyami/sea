@@ -102,7 +102,7 @@ function facts(d){
 function strip(d){return`<div class="days">${days().map(x=>{const p=parts(x);return`<button data-do="day:${x}" data-k="s${x}" aria-pressed="${x===d}" aria-label="${p.w[0]} ${p.n}, ${dayName(x)}"${weekend(x)?' class="w"':''}><span>${p.w[0]}</span> <span>${p.n}</span></button>`}).join('')}</div>`}
 function dayScreen(d,alone){
   const dd=days(),i=dd.indexOf(d),fishy=S.tab==='fish',one=S.view==='one',w=waveId(),x=windId();
-  const lines=one?'Bright: this model. Dashed: average. Band: all models.':`Line: average ${SAY[fishy?'h':S.tab][0]}, ${SAY[fishy?'h':S.tab][1]}. Band: lowest to highest model.`;
+  const lines=one?'Solid: this model. Dashed: average. Band: all models.':`Line: average ${SAY[fishy?'h':S.tab][0]}, ${SAY[fishy?'h':S.tab][1]}. Band: lowest to highest model.`;
   const cap=fishy?'':alone&&one?caption()+`<p class="txt line">${lines}</p>`:`<div class="cap"><p>${lines}</p>${alone?fullBtn():''}</div>`;
   const who=one?`<p class="txt line">${w?`Waves: ${MODEL[w].name}. `:''}Wind and weather: ${MODEL[x].name}.${w?'':' It has no waves here.'}</p>`:'';
   return cap+(fishy?'':'<div class="pic" id="pic"></div>')+strip(d)+
@@ -117,7 +117,7 @@ function curve(){ // 16 days at once: band from lowest to highest, line for the 
   const runs=[];P.forEach((p,i)=>{if(!i||p.n-P[i-1].n>2)runs.push([]);runs[runs.length-1].push(p)});
   const line=(f,q=P)=>{let d='',on=false,last=-9;for(const p of q){const v=f(p);if(v==null)continue;d+=(p.n-last>2?'M':'L')+x(p)+' '+y(v);last=p.n}return d};
   const sel=dd.indexOf(S.day);
-  el.innerHTML=`<svg width="${W}" height="${ht}" viewBox="0 0 ${W} ${ht}" role="img" aria-label="${SAY[m][0]} for 16 days. ${one?`Bright line: ${MODEL[id]?MODEL[id].name:'this model'}. Dashed line`:'Line'}: average of all models. Band: lowest to highest model. The numbers are in the table below.">
+  el.innerHTML=`<svg width="${W}" height="${ht}" viewBox="0 0 ${W} ${ht}" role="img" aria-label="${SAY[m][0]} for 16 days. ${one?`Solid line: ${MODEL[id]?MODEL[id].name:'this model'}. Dashed line`:'Line'}: average of all models. Band: lowest to highest model. The numbers are in the table below.">
   ${dd.map((d,i)=>weekend(d)?`<rect class="cw" x="${(dw*i).toFixed(1)}" y="${T}" width="${dw.toFixed(1)}" height="${B-T}"/>`:'').join('')}${[1,2,3].map(k=>`<path class="cg" d="M0 ${y(k*s)}H${W}"/>`).join('')}
   ${runs.map(q=>`<path class="cb${one?' lo':''}" d="${line(p=>p.hi,q)}${[...q].reverse().map(p=>`L${x(p)} ${y(p.lo)}`).join('')}Z"/>`).join('')}
   <path class="${one?'cd':'cl'}" d="${line(p=>p.v)}"/>${one?`<path class="cl" d="${line(p=>p.o)}"/>`:''}

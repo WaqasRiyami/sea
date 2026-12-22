@@ -44,8 +44,8 @@ def main(where, out, pics=None):
             if q['bad']:
                 wrong.append(f'{name}: {len(q["bad"])} averages do not add up')
             out_ = [k for k, v in L.items() if not v['use'] and v['why'] != 'none']
-            if out_:
-                wrong.append(f'{name}: {len(out_)} models left out ({"; ".join(k + ": " + L[k]["why"] for k in out_)[:200]})')
+            if out_:  # one late model is the page doing its job; many at once is a fault
+                (wrong if len(out_) > 3 else info).append(f'{name}: {len(out_)} model{"s" * (len(out_) > 1)} left out ({"; ".join(k + ": " + L[k]["why"] for k in out_)[:200]})')
             for k, v in L.items():
                 m = models.setdefault(k, dict(state='none', n=0, off=0, spare=False, at=int(time.time() * 1000)))
                 m['n'] += v['n']; m['off'] += v['off']; m['spare'] |= v['spare']
@@ -67,7 +67,7 @@ def main(where, out, pics=None):
     spare = [k for k, v in models.items() if v['spare']]
     if spare:
         info.append(f'the live service did not answer the robot for {len(spare)} models, so it saw the site\u2019s own copy' + (' (daily limit of a shared address)' if 429 in refused else ''))
-    note = '. '.join(wrong) if wrong else '. '.join(['everything worked'] + info)
+    note = '; '.join(wrong or ['everything worked'] + info)
     pathlib.Path(out).write_text(json.dumps(dict(at=int(time.time() * 1000), ok=not wrong, note=note, models=models), separators=(',', ':')))
     print('RESULT:', 'fine' if not wrong else 'NOT FINE', '|', note)
     print('same as the owner:', ', '.join(f"{k} {v['n']}" for k, v in models.items() if v['state'] == 'same'), '| not compared:', ', '.join(k for k, v in models.items() if v['state'] != 'same'))

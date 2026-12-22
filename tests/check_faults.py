@@ -71,7 +71,7 @@ def main(p):
 
     # the proof: does the page notice a number that is not the owner's?
     e = 'ecmwf_wam025'; st = lambda m=e: B.panel()[m]['state']  # its run has been out for hours; within 40 minutes of a new run the page waits before it warns
-    B.fault = {}; B.refresh(); C.say(all(v['state'] == ('none' if k == 'meteofrance_arpege_world' else 'same') for k, v in B.panel().items()), 'every model with a readable original gets its tick', {k: v['state'] for k, v in B.panel().items()})
+    B.fault = {}; B.refresh(); C.say(all(v['state'] == 'same' for v in B.panel().values()), 'all 12 models get their tick', {k: v['state'] for k, v in B.panel().items()})
     wave_('live numbers 3 cm too high: said in pink', {e: heights(lambda i, x: round(x + .03, 2))}, 6); C.say(st() == 'bad' and 'does not match' in B.msg() and pg.get_attribute('#msg', 'class') == '' and pg.get_attribute('#mod', 'class') == 'mod late', 'the warning is loud', B.msg())
     wave_('one single number changed', {e: heights(lambda i, x: round(x + .1, 2) if i == 28 else x)}, 6); C.say(st() == 'bad', 'one changed number is enough', st())
     wave_('directions turned around', {e: times('wave_direction', lambda x: (x + 180) % 360)}, 6); C.say(st() == 'bad', 'turned directions are noticed', st())
@@ -81,7 +81,7 @@ def main(p):
 
     # the site's spare copy
     spare = F['backup']; both = dict(originals=F['originals'], backup=spare); X = {m: 429 for m in WIND}
-    B = Bench(**both); B.fault = dict(X); pg = B.open(p); C.say(B.stat() == '12 of 12 models' and 'own copy' in B.msg() and pg.get_attribute('#msg', 'class') == 'quiet' and all(B.panel()[m]['state'] == 'same' for m in WIND if m != 'meteofrance_arpege_world'), 'wind refused: spare copy used, calm note, still equal to the owners', B.msg()); B.do('tab:ws'); C.say(B.counts()[0] == 6, 'wind table is full', B.counts()[:4]); B.b.close()
+    B = Bench(**both); B.fault = dict(X); pg = B.open(p); C.say(B.stat() == '12 of 12 models' and 'own copy' in B.msg() and pg.get_attribute('#msg', 'class') == 'quiet' and all(B.panel()[m]['state'] == 'same' for m in WIND), 'wind refused: spare copy used, calm note, still equal to the owners', B.msg()); B.do('tab:ws'); C.say(B.counts()[0] == 6, 'wind table is full', B.counts()[:4]); B.b.close()
     B = Bench(**both); B.fault = {'*': 503, 'meta:*': 'abort'}; B.open(p); C.say(B.stat() == '12 of 12 models' and 'own copy' in B.msg() and 'waves and' not in B.when(), 'whole service down: everything from the spare copy', B.msg()); B.b.close()
     late = copy.deepcopy(both); late['backup']['made'] -= 20 * 3600 * 1000
     B = Bench(**late); B.fault = dict(X); pg = B.open(p); C.say('out of date' in B.msg() and pg.get_attribute('#msg', 'class') == '', 'spare copy 20 hours old: loud note with its age', B.msg()); B.b.close()

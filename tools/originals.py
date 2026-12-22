@@ -331,6 +331,31 @@ def ukmo(mid, run):
     return many(one, few(run, 60 if r.hour in (6, 18) else 143), 3), pts
 
 
+# ---- France: ARPEGE is published in files of some 260 MB. The small label in front of every field says what it is and where the next one starts.
+def arpege(mid, run):
+    r, pts, T = utc(run), points(mid), few(run, 100)
+
+    def label(b):
+        p = 16
+        while p < len(b) - 30:
+            if b[p + 4] == 4:
+                return b[p + 9], b[p + 10], int.from_bytes(b[p + 18:p + 22], 'big'), b[p + 22], int.from_bytes(b[p + 24:p + 28], 'big')
+            p += int.from_bytes(b[p:p + 4], 'big')
+
+    def part(q):
+        name, a, z = q; want = {(t - run) // HOUR: t for t in T if a <= (t - run) // HOUR <= z}; url = f'https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net/pnt/{r:%Y-%m-%dT%H}:00:00Z/arpege/025/SP1/arpege__025__SP1__{name}__{r:%Y-%m-%dT%H}:00:00Z.grib2'; at, got = 0, {}
+        while want and len(got) < 2 * len(want):
+            b = get(url, f'{at}-{at + 255}', tries=2)
+            if not b or b[:4] != b'GRIB':
+                break
+            n = int.from_bytes(b[8:16], 'big'); cat, num, step, lev, m = label(b)
+            if cat == 2 and num in (0, 1) and (lev, m) == (103, 10) and step in want:  # direction and speed 10 m above the ground
+                got[step, num] = list(grib(get(url, f'{at}-{at + n - 1}'), list(pts.values())).values())[0]
+            at += n
+        return [(want[s], {'ws': [v * 3.6 for v in got[s, 1]], 'wdir': got[s, 0]}) for s in want if (s, 0) in got and (s, 1) in got]
+    return [x for q in many(part, [('000H024H', 0, 24), ('025H048H', 25, 48), ('049H072H', 49, 72), ('073H102H', 73, 102)], 4) for x in q], pts
+
+
 # ---- France (Copernicus Marine): point readings from its map service, which always shows its newest forecast
 def mfwam(mid, run):
     pts = points(mid); V = {'h': 'VHM0', 'per': 'VTM10', 'dir': 'VMDR', 'sh': 'VHM0_SW1', 'sp': 'VTM01_SW1', 'sd': 'VMDR_SW1'}
@@ -352,7 +377,7 @@ def mfwam(mid, run):
 
 MODEL_FILE = {m['id']: m['file'] for m in P['WAVE'] + P['WIND']}
 READ = {'ecmwf_wam': ecmwf_fine, 'ecmwf_wam025': ecmwf_open, 'ncep_gfswave016': gfs_wave, 'ncep_gfswave025': gfs_wave, 'gwam': gwam, 'meteofrance_wave': mfwam,
-        'ecmwf_ifs': ecmwf_rebuild, 'gfs_global': gfs_wind, 'icon_global': icon, 'gem_global': gem, 'ukmo_global_deterministic_10km': ukmo}
+        'ecmwf_ifs': ecmwf_rebuild, 'gfs_global': gfs_wind, 'icon_global': icon, 'meteofrance_arpege_world': arpege, 'gem_global': gem, 'ukmo_global_deterministic_10km': ukmo}
 DP = {'h': 3, 'sh': 3, 'per': 2, 'sp': 2, 'dir': 1, 'sd': 1, 'ws': 2, 'wdir': 1}
 
 
