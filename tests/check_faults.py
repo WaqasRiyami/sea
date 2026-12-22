@@ -90,10 +90,20 @@ def main(p):
     for name, bad in (('empty lists', dict(originals=[], backup=[], score=[], status=[])), ('plain text', dict(originals='x', backup='x', score='x', status='x')), ('numbers', dict(originals=5, backup=5, score=5, status=5)), ('half files', dict(originals={'models': {'gwam': {'run': 1}, 'ecmwf_wam': None}}, backup={'areas': {'sifah': {}}, 'made': 9e15}, score={'models': None}, status={'at': 5}))):
         B = Bench(**bad); B.fault = {'icon_global': 500}; pg = B.open(p); B.do('models'); t = pg.inner_text('#main'); B.b.close(); C.say(not B.err and '11 of 12' in t, f'site files damaged ({name})', B.err[:1] or t[:28].replace('\n', ' '))
 
+    for hrs, ok, say in ((2, True, ''), (2, False, 'found something wrong'), (30, True, 'have not run since')):
+        B = Bench(originals=F['originals'], status=dict(at=F['now'] - hrs * 36e5, ok=ok, note='test', models={})); pg = B.open(p); m = B.msg(); C.say((say in m) if say else m == '', f'robot last came {hrs} hours ago, {"all fine" if ok else "found a fault"}', m or 'no notice'); B.b.close()
+
     # no signal
     B = Bench(); B.fault = {'*': 'abort', 'meta:*': 'abort'}; pg = B.open(p); C.say('Could not reach' in B.msg() and B.when() == 'Not loaded yet' and B.counts() == [], 'first visit without signal', B.msg())
     B.fault = {}; B.refresh(); C.say(B.counts()[0] == 6 and B.msg() == '', 'signal returns', B.stat())
     B.fault = {'*': 'abort', 'meta:*': 'abort'}; B.refresh(); C.say(B.counts()[0] == 6 and 'saved copy from' in B.msg(), 'signal lost again: numbers stay, age is said', B.msg()); B.b.close()
+    # a signal so weak that nothing comes back
+    B = Bench(); pg = B.open(p); pg.clock.fast_forward(7200 * 1000); B.ready(); had = B.when(); B.fault = {'*': 'hang', 'meta:*': 'hang'}; pg.click('#refresh'); pg.wait_for_timeout(200); C.say(B.msg() == '' and B.counts()[0] == 6, 'weak signal, first seconds: the numbers stay on screen', B.msg() or 'no notice')
+    pg.clock.fast_forward(8500); pg.wait_for_timeout(200); m = B.msg(); C.say(m.startswith('Weak signal. Still trying. This is the copy from ') and B.counts()[0] == 6 and pg.evaluate('()=>SEA.S.busy'), 'after 8 seconds it says so', m)
+    pg.clock.fast_forward(22000); B.ready(); m = B.msg(); C.say('No connection. This is the saved copy from' in m and B.counts()[0] == 6 and B.when() == had and not B.err, 'after 30 seconds it stops and says how old the copy is', m)
+    B.fault = {}; B.refresh(); C.say(B.msg() == '' and B.when() != had, 'the next try works', B.when()); B.close()
+    B = Bench(); B.fault = {'*': 'hang', 'meta:*': 'hang'}; B.ready = lambda: None; pg = B.open(p); pg.wait_for_timeout(200); pg.clock.fast_forward(8500); pg.wait_for_timeout(200); m = B.msg(); C.say(m == 'Weak signal. Still trying.', 'first visit with a weak signal', m)
+    pg.clock.fast_forward(22000); pg.wait_for_timeout(400); m = B.msg(); C.say('Could not reach the forecast service' in m and not pg.evaluate('()=>SEA.S.busy') and not B.err, 'and after 30 seconds', m); B.close()
     B = Bench(); B.fault = {'meta:*': 404}; B.open(p); C.say(B.counts()[0] == 6 and not B.err, 'no run records at all', B.stat()); B.b.close()
     B = Bench(); B.fault = {m: old(4) for m in WAVE}; B.open(p); C.say(('out of date' in B.msg() or 'left out' in B.msg()) and not B.err, 'all wave models stopped four days ago: warned', B.msg()); B.b.close()
     # storage trouble

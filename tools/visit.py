@@ -66,8 +66,8 @@ def main(where, out, pics=None):
         wrong.append('differs from the owner\u2019s file: ' + ', '.join(bad))
     spare = [k for k, v in models.items() if v['spare']]
     if spare:
-        info.append(f'the live service did not answer the robot for {len(spare)} models, so it saw the site\u2019s own copy' + (' (daily limit of a shared address)' if 429 in refused else ''))
-    note = '; '.join(wrong or ['everything worked'] + info)
+        info.append(f'{len(spare)} models were checked from the site\u2019s own copy, because the live service did not answer' + (' (daily limit of a shared address)' if 429 in refused else ''))
+    note = '; '.join(wrong or [('the page worked' if info else 'everything worked')] + info)
     pathlib.Path(out).write_text(json.dumps(dict(at=int(time.time() * 1000), ok=not wrong, note=note, models=models), separators=(',', ':')))
     print('RESULT:', 'fine' if not wrong else 'NOT FINE', '|', note)
     print('same as the owner:', ', '.join(f"{k} {v['n']}" for k, v in models.items() if v['state'] == 'same'), '| not compared:', ', '.join(k for k, v in models.items() if v['state'] != 'same'))

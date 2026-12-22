@@ -36,15 +36,15 @@ const WIND=[
   {id:'gem_global',name:'GEM Canada',own:'Canada\u2019s',file:'cmc_gem_gdps_15km',len:240,old:33}];
 const MODEL=Object.fromEntries([...WAVE,...WIND].map(m=>[m.id,m]));
 const DAYS=16,FULL=[1,4,7,10,13,16,19,22],SHORT=[4,7,10,13],H=36e5;
-// step = lower edges of the seven shades; wide = smallest gap (in units) that counts as wide disagreement
+// step = lower edges of the seven shades; wide = the corner shows when lowest and highest are at least this far apart
 const M={
-  h:{dp:2,step:[0,.5,.75,1,1.25,1.5,2],wide:.6},
+  h:{dp:2,step:[0,.5,.75,1,1.25,1.5,2],wide:.5},
   sh:{dp:2,step:[0,.25,.5,.75,1,1.25,1.5],wide:.5},
-  sp:{dp:1,step:[0,4,5,6,7,9,11],wide:4},
+  sp:{dp:1,step:[0,4,5,6,7,9,11],wide:3},
   pw:{dp:1,step:[0,1,2,4,7,11,16],wide:3},
-  ws:{dp:0,step:[0,10,15,20,25,30,40],wide:15},
+  ws:{dp:0,step:[0,10,15,20,25,30,40],wide:12},
   wg:{dp:0,step:[0,10,15,20,25,30,40],wide:20}};
-const S={area:'sifah',data:{},meta:null,side:null,G:null,tok:0,busy:false,shift:0,step:''};
+const S={area:'sifah',data:{},meta:null,side:null,G:null,tok:0,busy:false,slow:false,began:0,all:null,shift:0,step:''};
 
 /* ---------- time, always Muscat (UTC+4) ---------- */
 const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -66,11 +66,12 @@ const days=()=>Array.from({length:DAYS},(_,i)=>addDay(today(),i));
 
 /* ---------- fetching: every model on its own, a few at once ---------- */
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function once(u,o={}){
-  const c=new AbortController(),t=setTimeout(()=>c.abort(),2e4);
-  try{const r=await fetch(u,{...o,signal:c.signal});let j;try{j=await r.json()}catch{throw Object.assign(new Error('unreadable answer'),{again:1})}
+async function once(u,free){ // free: this site's own small files, not bound to the time limit of the visit
+  const c=new AbortController(),end=()=>c.abort(),t=setTimeout(end,free?1e4:2e4),all=free?null:S.all;
+  if(all){if(all.signal.aborted){clearTimeout(t);throw Object.assign(new Error('out of time'),{again:0})}all.signal.addEventListener('abort',end)}
+  try{const r=await fetch(u,{signal:c.signal,...(free?{cache:'no-cache'}:{})});let j;try{j=await r.json()}catch{throw Object.assign(new Error('unreadable answer'),{again:1})}
     if(!r.ok||j.error)throw Object.assign(new Error(String(j.reason||'HTTP '+r.status)),{again:r.status>=500||(r.status===429&&!/daily|hourly/i.test(j.reason||''))});return j}
-  catch(e){if(e.again===undefined)e.again=1;throw e}finally{clearTimeout(t)}
+  catch(e){if(e.again===undefined)e.again=1;throw e}finally{clearTimeout(t);if(all)all.signal.removeEventListener('abort',end)}
 }
 const get=u=>once(u).catch(async e=>{if(!e.again)throw e;await wait(window.FAST||1500);return once(u)});
 async function pool(jobs,n,tick){const out=[];let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<jobs.length){const k=i++;try{out[k]={ok:await jobs[k]()}}catch(e){out[k]={err:e.message||'failed'}}tick&&tick()}}));return out}
@@ -84,7 +85,7 @@ const getRun=(host,m)=>once(`${host}data/${m.file}/static/meta.json`).then(j=>({
 const store={get(k){try{return JSON.parse(localStorage.getItem('sea3:'+k))}catch{return null}},set(k,v){try{localStorage.setItem('sea3:'+k,JSON.stringify(v))}catch{}}};
 // files this site keeps for itself: the owners' own numbers, a spare copy of every model, the report card and the last automatic visit
 const plain=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:null;
-const mine=n=>once(`data/${n}.json`,{cache:'no-cache'}).then(plain).catch(()=>null);
+const mine=n=>once(`data/${n}.json`,1).then(plain).catch(()=>null);
 
 async function load(area){
   const tok=++S.tok,a=AREAS[area];
@@ -92,7 +93,8 @@ async function load(area){
   if(!S.meta)S.meta=plain(store.get('meta'))||{};
   if(!S.side){const o=plain(store.get('side'))||{};S.side={originals:plain(o.originals),score:plain(o.score),status:plain(o.status)}}
   const D=S.data[area],wm=WAVE.filter(m=>a.w[m.id]),xm=WIND.filter(m=>a.x[m.id]),n=wm.length+xm.length+1;let done=0;
-  S.busy=true;S.step='';judge();draw();
+  const all=S.all=new AbortController(),clocks=[setTimeout(()=>{if(tok===S.tok){S.slow=true;draw()}},8e3),setTimeout(()=>all.abort(),3e4)]; // after 8 seconds say so, after 30 stop
+  S.busy=true;S.slow=false;S.began=Date.now();S.step='';judge();draw();
   const tick=()=>{done++;if(tok===S.tok){S.step=`${done} of ${n}`;progress()}};
   const got=new Set(),put=(k,x,t)=>{const r=D.m[k]||{};if(x.ok)got.add(k);D.m[k]=x.ok?{t,raw:x.ok}:{...r,err:x.err,tried:t}};
   let spare;const fill=async(list,r)=>{ // no answer for some models: use this site's spare copy where it is newer than the phone's
@@ -103,23 +105,28 @@ async function load(area){
   const group=async(list,jobs,at)=>{const r=await pool(jobs,at,tick),t=Date.now();list.forEach((m,i)=>put(m.id,r[i],t));await fill(list,r);await runs;return{r,t}};
   const waves=group(wm,wm.map(m=>()=>getWave(a,m)),3).then(async g=>{await side;if(tok===S.tok){judge();draw()}return g});
   const wind=group([...xm,{id:'sea'}],[...xm.map(m=>()=>getWind(a,m)),()=>getSea(a)],3);
-  const all=await Promise.all([waves,wind]),t=Math.max(...all.map(g=>g.t));await side;
+  const both=await Promise.all([waves,wind]),t=Math.max(...both.map(g=>g.t));await side;clocks.forEach(clearTimeout);
   for(const k of got)D.m[k].t=t; // one visit, one time
-  D.tried=t;if(all.some(g=>g.r.some(x=>x.ok)))D.t=t;
+  D.tried=t;if(both.some(g=>g.r.some(x=>x.ok)))D.t=t;
   store.set(area,D);store.set('meta',S.meta);
   if(tok!==S.tok)return;
-  S.busy=false;S.step='';judge();draw()}
+  S.busy=S.slow=false;S.step='';judge();draw()}
 
 /* ---------- testing each model before it may count ---------- */
 const km=(a,b,c,d)=>Math.hypot((a-c)*111,(b-d)*102);
 class Bad extends Error{}
+let proven=null; // nearly every answer carries the same list of hours: it is proven once, after that only compared
+function hours(T){
+  if(proven&&proven.T.length===T.length&&T.every((t,i)=>t===proven.T[i]))return proven.ix;
+  if(!/T00:00$/.test(T[0])||T.some((t,i)=>i&&keyMs(t)-keyMs(T[i-1])!==H))throw new Bad('times out of order');
+  const ix=Object.fromEntries(T.map((t,i)=>[t,i]));proven={T,ix};return ix}
 function frame(j,units){ // is this a complete, correctly timed answer in the right units?
   const h=j&&j.hourly,T=h&&h.time;
   if(!Array.isArray(T)||T.length<24*DAYS)throw new Bad('incomplete answer');
   if(j.utc_offset_seconds!==14400)throw new Bad('wrong time zone');
-  if(!/T00:00$/.test(T[0])||T.some((t,i)=>i&&keyMs(t)-keyMs(T[i-1])!==H))throw new Bad('times out of order');
+  const ix=hours(T);
   for(const k in units)if(h[k]&&j.hourly_units&&j.hourly_units[k]!==units[k]&&j.hourly_units[k]!=='undefined')throw new Bad(`unexpected unit for ${k.replace(/_/g,' ')}`);
-  return{h,T,ix:Object.fromEntries(T.map((t,i)=>[t,i])),n:T.length}}
+  return{h,T,ix,n:T.length}}
 const num=x=>typeof x==='number'&&isFinite(x);
 function stuck(a,b){let r=1,m=1;for(let i=1;i<a.length;i++){r=a[i]!=null&&a[i]===a[i-1]&&b[i]===b[i-1]?r+1:1;if(r>m)m=r}return m}
 const lastOf=a=>{let i=a.length-1;while(i>=0&&a[i]==null)i--;return i};
@@ -171,13 +178,13 @@ function trueParts(j,t,filled){
 /* ---------- proof: the owner's own file, read by GitHub, against the numbers this page is about to show ---------- */
 const RAW={h:'wave_height',per:'wave_period',dir:'wave_direction',sh:'swell_wave_height',sp:'swell_wave_period',sd:'swell_wave_direction',ws:'wind_speed_10m',wdir:'wind_direction_10m'};
 const TOL={h:.0151,sh:.0151,per:.06,sp:.06,dir:1.51,sd:1.51,ws:.6,wdir:3};
-function proof(m,raw,f,at){
+function proof(m,raw,f,at,ix){
   const O=((S.side||{}).originals||{}).models,x=O&&O[m.id],w=x&&x.areas&&x.areas[S.area],h=raw.hourly;
   if(x&&x.differs&&x.run===f.run)return{state:'bad',at,read:x.read,n:0,off:0,note:x.differs};
   if(!w||!Array.isArray(w.t))return{state:'none'};
-  const r={at,read:x.read,run:x.run,n:0,off:0,worst:0,f:''},ix=new Map(h.time.map((t,i)=>[t,i])),tol={...TOL,...x.tol};
+  const r={at,read:x.read,run:x.run,n:0,off:0,worst:0,f:''},tol={...TOL,...x.tol};
   if(f.run&&f.run!==x.run)return{...r,state:f.run>x.run?'newer':'older'};
-  w.t.forEach((t,j)=>{const i=ix.get(keyOf(t*H));if(i===undefined)return;
+  w.t.forEach((t,j)=>{const i=ix[keyOf(t*H)];if(i===undefined)return;
     for(const k in RAW){const a=(h[RAW[k]]||[])[i],b=(w[k]||[])[j];if(!num(a)||!num(b))continue;
       if((k==='dir'&&w.h[j]<.1)||(k==='sd'&&w.sh[j]<.1)||(k==='wdir'&&w.ws[j]<6))continue; // the direction of almost nothing means nothing
       const d=/d/.test(k)?Math.abs((a-b+540)%360-180):Math.abs(a-b);r.n++;if(d>tol[k])r.off++;if(d/tol[k]>r.worst){r.worst=d/tol[k];r.f=k;r.d=d}}});
@@ -192,7 +199,7 @@ function judge(){
       const st=G.st[m.id]={m,use:false,why:'',notes:[]},p=pts[m.id],r=D.m[m.id];
       if(!p){st.none=true;st.why=`No sea point near ${a.name}`;continue}
       if(!r||!r.raw){st.why=r&&r.err?'No answer from the service':'Not loaded yet';st.wait=!r;continue}
-      try{const raw=trueParts(r.raw,m.twin&&(D.m[m.twin]||{}).raw,(a.fill||[]).includes(m.id)),o=clean(m,raw,p);st.f=freshness(m,o,r);st.notes=o.notes;st.t=r.t;st.same=proof(m,raw,st.f,r.t);
+      try{const raw=trueParts(r.raw,m.twin&&(D.m[m.twin]||{}).raw,(a.fill||[]).includes(m.id)),o=clean(m,raw,p);st.f=freshness(m,o,r);st.notes=o.notes;st.t=r.t;st.same=proof(m,raw,st.f,r.t,o.ix);
         if(r.t<newest-12*H){st.why=`No answer since ${stamp(r.t)}`;continue}
         if(st.f.old){st.why='Data is too old';st.aged=true;st.o=o;continue}
         if(st.f.late||!st.f.run)st.notes=[...st.notes,'Run time not confirmed'];
@@ -223,7 +230,7 @@ const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 const spin=a=>{let x=0,y=0;for(const d of a){x+=Math.sin(d*Math.PI/180);y+=Math.cos(d*Math.PI/180)}return{d:(Math.atan2(x,y)*180/Math.PI+360)%360,r:Math.hypot(x,y)/a.length}};
 const PT=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const shade=(v,st)=>{let k=0;st.forEach((s,i)=>{if(v>=s)k=i});return k};
-const isWide=(m,a)=>{const r=Math.max(...a)-Math.min(...a);return a.length>1&&r>=M[m].wide&&r>.6*mean(a)};
+const isWide=(m,a)=>a.length>1&&Math.max(...a)-Math.min(...a)>=M[m].wide-1e-9;
 
 /* ---------- moon, sun and tide (worked out here, no feed needed) ---------- */
 const R=Math.PI/180,sn=x=>Math.sin(x*R),cs=x=>Math.cos(x*R);
@@ -233,8 +240,8 @@ function moon(ms){const d=ms/864e5-10957.5;
   const lm=218.316+13.176396*d+6.289*sn(Mm)+1.274*sn(2*D-Mm)+.658*sn(2*D)+.214*sn(2*Mm)-.186*sn(Ms)-.114*sn(2*F);
   const e=((lm-ls)%360+360)%360;return{f:e/360,lit:(1-cs(e))/2}}
 function phaseOn(d){const a=moon(slotMs(d,0)).f,b=moon(slotMs(d,0)+24*H).f;
-  for(const[x,n]of[[.25,'First quarter'],[.5,'Full moon'],[.75,'Last quarter']])if(a<x&&b>=x)return n;return b<a?'New moon':''}
-const phaseName=f=>f<.03||f>.97?'new':f<.22?'waxing crescent':f<.28?'first quarter':f<.47?'waxing gibbous':f<.53?'full':f<.72?'waning gibbous':f<.78?'last quarter':'waning crescent';
+  for(const[x,n]of[[.25,'Half moon, growing'],[.5,'Full moon'],[.75,'Half moon, shrinking']])if(a<x&&b>=x)return n;return b<a?'New moon':''}
+const trend=f=>f<.5?'growing':'shrinking';
 function sun(d,alt){const a=AREAS[S.area],n=Math.round(slotMs(d,12)/864e5-10957.5+.0008);
   const js=n-a.lon/360,Mg=357.5291+.98560028*js,C=1.9148*sn(Mg)+.02*sn(2*Mg),L=Mg+C+282.9372;
   const tr=js+.0053*sn(Mg)-.0069*sn(2*L),dec=Math.asin(sn(L)*sn(23.44))/R;

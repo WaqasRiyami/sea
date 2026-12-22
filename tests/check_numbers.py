@@ -6,7 +6,7 @@ from bench import *
 HR = [1, 4, 7, 10, 13, 16, 19, 22]
 DAYS = [(NOW.date() + dt.timedelta(i)).isoformat() for i in range(16)]
 STEP = {'h': [0, .5, .75, 1, 1.25, 1.5, 2], 'sh': [0, .25, .5, .75, 1, 1.25, 1.5], 'sp': [0, 4, 5, 6, 7, 9, 11], 'pw': [0, 1, 2, 4, 7, 11, 16], 'ws': [0, 10, 15, 20, 25, 30, 40], 'wg': [0, 10, 15, 20, 25, 30, 40]}
-GAP = {'h': .6, 'sh': .5, 'sp': 4, 'pw': 3, 'ws': 15, 'wg': 20}
+GAP = {'h': .5, 'sh': .5, 'sp': 3, 'pw': 3, 'ws': 12, 'wg': 20}  # the corner shows from this distance between lowest and highest
 DP = {'h': 2, 'sh': 2, 'sp': 1, 'pw': 1, 'ws': 0, 'wg': 0, 'wp': 1, 'rain': 1, 'p': 0, 'vis': 0}
 LL = {'sifah': (23.43, 58.825), 'fahl': (23.69, 58.51), 'qurayyat': (23.29, 58.96)}
 PAIR = dict(ecmwf_wam='ecmwf_ifs', ecmwf_wam025='ecmwf_ifs', ncep_gfswave016='gfs_global', ncep_gfswave025='gfs_global', gwam='icon_global', meteofrance_wave='meteofrance_arpege_world')
@@ -60,7 +60,7 @@ def near(txt, v, dp):
 digits = lambda v, dp: 0 if v >= 99.95 else 1 if v >= 9.995 and dp > 1 else dp
 utc_of = lambda d, h: dt.datetime.fromisoformat(d).replace(tzinfo=MU) + dt.timedelta(hours=h)
 gone = lambda d, h: utc_of(d, h) + dt.timedelta(hours=3) < NOW
-shade = lambda f, v: max(i for i, s in enumerate(STEP[f]) if v >= s)
+shade = lambda f, txt: max(i for i, s in enumerate(STEP[f]) if float(txt) >= s) if re.fullmatch(r'[\d.]+', txt) else '?'  # by the number as printed
 PT = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']
 
 
@@ -79,17 +79,17 @@ def check_avg(C, c, f, v, d, h, *w):
     t, cl = c
     if not v:
         C(t == '–', *w, d, h, t, 'none'); return
-    m = np.mean(v); x = re.fullmatch(r'([\d.]+) (\d)(, models disagree)?', t); s = max(v) - min(v); wide = len(v) > 1 and s >= GAP[f] and s > .6 * m; edge = abs(s - GAP[f]) < 1e-6 or abs(s - .6 * m) < 1e-6
+    m = np.mean(v); x = re.fullmatch(r'([\d.]+) (\d)(, models far apart)?', t); s = max(v) - min(v); wide = len(v) > 1 and s >= GAP[f] - 1e-9
     C(bool(x) and near(x[1], m, digits(m, DP[f])) and int(x[2]) == len(v), *w, d, h, t, round(m, 3), len(v))
-    k = cl.split(); C(k[0] == ('o' if gone(d, h) else f'k{shade(f, m)}') or min(abs(m - q) for q in STEP[f]) < 1e-9, *w, 'shade', d, h, cl, round(m, 3)); C(edge or (('x' in k) == wide == bool(x and x[3])), *w, 'mark', d, h, cl, t, wide)
+    k = cl.split(); C(k[0] == ('o' if gone(d, h) else f'k{shade(f, x[1]) if x else "?"}'), *w, 'shade', d, h, cl, round(m, 3)); C(('x' in k) == wide == bool(x and x[3]), *w, 'mark', d, h, cl, t, wide)
 
 
 def check_rng(C, c, dp, v, d, h, *w):
     t = c[0]
     if not v:
         C(t == '–', *w, d, h, t, 'none'); return
-    x = re.fullmatch(r'([\d.]+)–([\d.]+) (\d)(, models disagree)?', t)
-    C(bool(x) and near(x[1], min(v), digits(min(v), dp)) and near(x[2], max(v), digits(max(v), dp)) and int(x[3]) == len(v), *w, d, h, t, min(v), max(v), len(v))
+    x = re.fullmatch(r'([\d.]+)(?:–([\d.]+))? (\d)(, models far apart)?', t)  # one number when lowest and highest print the same
+    C(bool(x) and near(x[1], min(v), digits(min(v), dp)) and near(x[2] or x[1], max(v), digits(max(v), dp)) and x[1] != x[2] and int(x[3]) == len(v), *w, d, h, t, min(v), max(v), len(v))
 
 
 def check_one(C, c, f, v, m, d, h, *w):
@@ -98,7 +98,7 @@ def check_one(C, c, f, v, m, d, h, *w):
         C(t == '–', *w, m, d, h, t, 'none'); return
     C(near(t.lstrip('≈'), v[0], digits(v[0], DP[f])), *w, m, d, h, t, v[0]); C(t.startswith('≈') == between(m, d, h), *w, m, 'filled in', d, h, t)
     if f in STEP:
-        C(cl.split()[0] == ('o' if gone(d, h) else f'k{shade(f, v[0])}'), *w, m, 'shade', d, h, cl, v[0])
+        C(cl.split()[0] == ('o' if gone(d, h) else f"k{shade(f, t.lstrip('≈'))}"), *w, m, 'shade', d, h, cl, v[0])
 
 
 def check_dir(C, c, v, d, h, *w):
@@ -111,7 +111,7 @@ def check_dir(C, c, v, d, h, *w):
 
 def day_rows(C, B, X, W, a, d, kind, one=None):
     """The two tables of the day screen."""
-    pg = B.pg; T = pg.eval_on_selector_all('.d tbody tr', 'r=>r.map(x=>[x.cells[0].firstChild.data.trim(),[...x.cells].slice(1).map(c=>[c.textContent.trim(),c.className])])'); G = {n: c for n, c in T}; hrs = HR if len(T[0][1]) == 8 else [4, 7, 10, 13]
+    pg = B.pg; T = pg.eval_on_selector_all('.d:not(.bs) tbody tr', 'r=>r.map(x=>[x.cells[0].firstChild.data.trim(),[...x.cells].slice(1).map(c=>[c.textContent.trim(),c.className])])'); G = {n: c for n, c in T}; hrs = HR if len(T[0][1]) == 8 else [4, 7, 10, 13]
     names = {'Wave height': ('h', W), 'Swell': ('sh', W), 'Swell period': ('sp', W), 'Power': ('pw', W), 'Wave period': ('wp', W), 'Waves from': ('wd', W), 'Swell from': ('sd', W), 'Wind': ('ws', X), 'Gusts': ('wg', X), 'Wind from': ('wdir', X), 'Rain': ('rain', X), 'Pressure': ('p', X), 'Visibility': ('vis', X)}
     want = 15 if one is None or one[0] else 8; C(len(T) == want, a, d, kind, 'rows', len(T))
     for n, (f, box) in names.items():
@@ -140,6 +140,24 @@ def day_rows(C, B, X, W, a, d, kind, one=None):
         k = f'{d}T{h:02d}:00'; v = S['sea_surface_temperature'][S['time'].index(k)] if k in S['time'] else None; C(c[0] == '–' if v is None else near(c[0], v, 1), a, 'sea temp', d, h, c, v)
     for c, h in zip(G['Tide level'], hrs):
         v = tide(a, utc_of(d, h)); C(near(c[0], v, 1), a, 'tide', d, h, c, round(v, 3))
+
+
+full_day = lambda B: B.pg.evaluate('()=>SEA.S.full')
+
+
+def beside(C, B, a, d, *models):
+    """The table with the agency's own numbers, against the file it came from."""
+    T = {r[0]: r[1] for r in B.pg.eval_on_selector_all('.bs tbody tr', 'r=>r.map(x=>[x.cells[0].firstChild.data.trim(),[...x.cells].slice(1).map(c=>c.textContent)])')}; seen, some = 0, False
+    for n, f, m in (('Wave height', 'h', models[0]), ('Swell', 'sh', models[0]), ('Swell period', 'sp', models[0]), ('Wind', 'ws', models[1])):
+        w = F['originals']['models'][m]['areas'].get(a, {}); want = {}
+        for j, t in enumerate(w.get('t', [])):
+            x = dt.datetime.fromtimestamp(t * 3600, MU)
+            if f in w and x.date().isoformat() == d and w[f][j] is not None and not (f == 'sp' and not w['sh'][j]):
+                want[x.hour] = w[f][j]
+        c = T.get(n, ['–'] * 8); hrs = HR if len(c) == 8 or n not in T and full_day(B) else [4, 7, 10, 13]; seen += n in T; some |= any(h in want for h in hrs)
+        for t, h in zip(c, hrs):
+            C((t == '–') if h not in want else near(t, want[h], digits(want[h], DP[f])), a, m, 'own file', n, d, h, t, want.get(h))
+    C((seen > 0) == some, a, models, 'own file shown', d, seen)
 
 
 TIDE = json.loads(re.search(r'const TIDE=(\{.*\});', (HERE.parent / 'tide.js').read_text())[1].replace('speed:', '"speed":').replace('year:', '"year":'))
@@ -179,12 +197,17 @@ def main(p):
                         for c, h in zip(r, hrs):
                             v = at(box, 'avg', f, d, h); check_avg(C, c, f, v, d, h, a, f) if kind == 'avg' else check_rng(C, c, DP[f], v, d, h, a, f, 'range')
                 if full:
-                    B.do('view:one'); L = pg.eval_on_selector_all('#one option', 'o=>o.map(x=>x.value)'); C(L == list(box), a, f, 'models offered', L)
-                    for m in L:
-                        pg.select_option('#one', m); C(pg.input_value('#one') == m, a, f, m, 'picked')
+                    B.do('view:one'); L = pg.eval_on_selector_all('#one option', 'o=>o.map(x=>[x.value,x.disabled])'); C([m for m, _ in L] == list(box) and [m for m, no in L if no] == ([m for m in box if m.startswith('ecmwf')] if f in ('sh', 'sp') else []), a, f, 'models offered', L)
+                    C(not pg.evaluate("()=>document.querySelector('#one').selectedOptions[0].disabled"), a, f, 'opens on a model that has numbers')
+                    for m in [m for m, no in L if not no]:
+                        pg.select_option('#one', m); C(pg.input_value('#one') == m, a, f, m, 'picked'); told = 0
                         for r, d in zip(B.cells(), DAYS):
+                            if len(r) == 1:  # one line across: where this model ends
+                                told += 1; days_ = [q for q in DAYS if any(at({m: box[m]}, 'own', 'ws' if f == 'ws' else 'h', q, h) for h in hrs)]; t = dt.date.fromisoformat(days_[-1])
+                                C(r[0][0].endswith(f' ends on {t:%a} {t.day} {t:%b}') and d == next(q for q in DAYS + ['none'] if q > days_[-1]), a, f, m, 'end', d, r); continue
                             for c, h in zip(r, hrs):
                                 check_one(C, c, f, at({m: box[m]}, 'own', f, d, h), m, d, h, a, f)
+                        C(told <= 1, a, f, m, 'said once', told)
                     B.do('view:avg')
         # the day screens
         B.do('tab:h')
@@ -197,11 +220,11 @@ def main(p):
             o = ephem.Observer(); o.lat, o.lon = map(str, LL[a]); o.pressure = 0; o.date = ephem.Date(utc_of(d, 0).astimezone(dt.timezone.utc).replace(tzinfo=None)); g = lambda x: (lambda z: z.hour * 60 + z.minute + z.second / 60)(ephem.Date(x + 4 * ephem.hour).datetime())
             o.horizon = '-0:50'; e = [g(o.next_rising(ephem.Sun(), use_center=True)), g(o.next_setting(ephem.Sun(), use_center=True))]; o.horizon = '-6'; e = [g(o.next_rising(ephem.Sun(), use_center=True))] + e; s = [mins(z) for z in [q[0]] + q[1].split(', ')]
             C(all(abs(x - y) <= 1.6 for x, y in zip(s, e)), a, d, 'sun', q[:2], e)
-            lit = ephem.Moon(ephem.Date(utc_of(d, 10).astimezone(dt.timezone.utc).replace(tzinfo=None))).phase; x = re.match(r'(\d+)% lit', q[4]); C(not x or abs(int(x[1]) - lit) < 1.6, a, d, 'moon', q[4], round(lit, 1)); C(bool(x) or q[4] in ('New moon', 'First quarter', 'Full moon', 'Last quarter'), a, d, 'moon name', q[4])
+            lit = ephem.Moon(ephem.Date(utc_of(d, 10).astimezone(dt.timezone.utc).replace(tzinfo=None))).phase; x = re.match(r'(\d+)% lit', q[4]); C(not x or abs(int(x[1]) - lit) < 1.6, a, d, 'moon', q[4], round(lit, 1)); C(bool(x) or q[4] in ('New moon', 'Half moon, growing', 'Full moon', 'Half moon, shrinking'), a, d, 'moon name', q[4]); C(not x or q[4].endswith('growing') == (ephem.next_full_moon(o.date) < ephem.next_new_moon(o.date)), a, d, 'growing or shrinking', q[4])
             if i in (1, 5, 9, 15):
                 B.do('view:rng'); day_rows(C, B, X, W, a, d, 'rng'); B.do('view:one')
                 for m in W:
-                    pg.select_option('#one', m); day_rows(C, B, X, W, a, d, 'one', (m, PAIR[m]))
+                    pg.select_option('#one', m); day_rows(C, B, X, W, a, d, 'one', (m, PAIR[m])); beside(C, B, a, d, m, PAIR[m])
                 B.do('tab:ws')
                 for m in ('ukmo_global_deterministic_10km', 'gem_global'):
                     pg.select_option('#one', m); day_rows(C, B, X, W, a, d, 'one', (None, m))

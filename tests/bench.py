@@ -19,7 +19,7 @@ def nearest(box, model, la, lo):
 
 class Bench:
     def __init__(s, **data):
-        s.fault, s.log, s.net, s.lost, s.err = {}, [], True, [], []
+        s.fault, s.log, s.net, s.lost, s.err, s.held = {}, [], True, [], [], []
         s.data = dict(originals=F['originals']) if not data else data
 
     def handle(s, route):
@@ -42,6 +42,8 @@ class Bench:
         f = s.fault.get(k, s.fault.get('meta:*' if meta else '*'))
         if f == 'abort':
             return route.abort()
+        if f == 'hang':  # a signal so weak that no answer ever comes
+            return s.held.append(route)
         if isinstance(f, int):
             return route.fulfill(status=f, json={'error': True, 'reason': {429: 'Daily API request limit exceeded. Please try again tomorrow.', 400: 'Cannot initialize model'}.get(f, 'server error')}, headers=hd)
         if isinstance(f, str):
@@ -75,6 +77,14 @@ class Bench:
         else:
             raise TimeoutError('the page did not finish loading')
         s.pg.wait_for_timeout(60)
+
+    def close(s):  # lets go of the requests that were left hanging, then shuts the browser
+        for r in s.held:
+            try:
+                r.abort()
+            except Exception:  # the page gave up on it already
+                pass
+        s.b.close()
 
     def area(s, a):
         s.pg.select_option('#area', a); s.pg.wait_for_timeout(40); s.ready()
