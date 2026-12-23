@@ -8,9 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # the weekly report card is saved in the repository
-  pages: write
-  id-token: write
+  contents: read # each job asks for more only where it needs it
 
 concurrency:
   group: site
@@ -43,15 +41,25 @@ jobs:
           AXE="$RUNNER_TEMP/axe/node_modules/axe-core/axe.min.js" python tests/check_screens.py
       - name: Weak signal and no signal
         run: python tests/check_offline.py
+      - name: The weekly report card never goes back to an older one
+        run: python tests/check_card.py
 
-  site:
+  look:
     needs: test
     if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    environment:
-      name: github-pages
-      url: https://waqasriyami.github.io/sea/
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pages: read # to ask whether the public address is switched on
+      actions: read # to find a card that was made but not saved
+    outputs:
+      address: ${{ steps.pages.outputs.on }}
+      go: ${{ steps.due.outputs.go }}
+      card: ${{ steps.score.outputs.card || steps.last.outputs.card }}
+      fresh: ${{ steps.score.outputs.fresh }}
+      seed: ${{ steps.card.outputs.seed }}
+      trouble: ${{ steps.card.outputs.trouble }}
     env:
       SITE: https://waqasriyami.github.io/sea/
     steps:
@@ -65,71 +73,141 @@ jobs:
           else echo "on=no" >> "$GITHUB_OUTPUT"; echo "::notice::Not published yet. Choose Settings, Pages, Source: GitHub Actions."; fi
       - name: What is on the site now
         run: |
-          mkdir -p old new
-          for f in originals backup status; do curl -sf -m 60 "${SITE}data/$f.json" -o "old/$f.json" || rm -f "old/$f.json"; done
+          mkdir -p old
+          for f in originals status; do curl -sf -m 60 "${SITE}data/$f.json" -o "old/$f.json" || rm -f "old/$f.json"; done
           ls -la old
+      - name: The last good report card
+        id: card
+        continue-on-error: true # without one, a new card is worked out; the job "site" decides about publishing
+        run: python3 tools/card.py pick old/card.json
       - name: Is there anything to do this hour
         id: due
         run: python3 tools/due.py old '${{ github.event_name }}' '${{ steps.pages.outputs.on }}'
+      - name: Was a report card made or tried already
+        id: last
+        if: steps.due.outputs.go == 'yes' && steps.due.outputs.score == 'yes' && steps.card.outputs.store == 'yes'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/card.py last old/card.json
 
       - uses: actions/setup-python@v7
-        if: steps.due.outputs.go == 'yes'
+        if: steps.due.outputs.go == 'yes' && steps.due.outputs.score == 'yes' && steps.card.outputs.store == 'yes' && steps.last.outputs.skip != 'yes'
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: '**/requirements.txt'
+      - name: Report card against satellites, once a week
+        id: score
+        if: steps.due.outputs.go == 'yes' && steps.due.outputs.score == 'yes' && steps.card.outputs.store == 'yes' && steps.last.outputs.skip != 'yes'
+        continue-on-error: true
+        run: |
+          mkdir "$RUNNER_TEMP/try" && date -u > "$RUNNER_TEMP/try/started.txt"
+          pip install -q -r tools/requirements.txt
+          python tools/score.py "$RUNNER_TEMP/try/score.json"
+          python tools/card.py pack "$RUNNER_TEMP/try/score.json"
+      - name: Keep the try, so that the next run need not repeat it
+        if: steps.score.outcome == 'success' || steps.score.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-card-try
+          path: ${{ runner.temp }}/try
+          retention-days: 7
+          overwrite: true
+
+  # The only job that may write to the repository. It runs nothing but Python itself and git, and only tools/card.py, which pushes to the branch report-card.
+  # GitHub cannot limit this right to one branch: what keeps main safe from it is the rule on main.
+  save:
+    needs: look
+    if: ${{ !cancelled() && needs.look.result == 'success' && needs.look.outputs.go == 'yes' && (needs.look.outputs.card != '' || needs.look.outputs.seed == 'yes') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      SITE: https://waqasriyami.github.io/sea/
+    steps:
+      - uses: actions/checkout@v7
+      - name: Save the report card in its own branch
+        env:
+          NEW_CARD: ${{ needs.look.outputs.card }}
+        run: python3 tools/card.py save
+
+  # Also runs when saving failed: then with the last saved card, and the run is marked failed.
+  site:
+    needs: [look, save]
+    if: ${{ !cancelled() && needs.look.result == 'success' && needs.look.outputs.go == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://waqasriyami.github.io/sea/
+    env:
+      SITE: https://waqasriyami.github.io/sea/
+      NEW_CARD: ${{ needs.look.outputs.card }}
+      FRESH: ${{ needs.look.outputs.fresh }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: The last good report card
+        id: card
+        run: |
+          mkdir -p old new
+          python3 tools/card.py pick new/score.json
+      - name: What is on the site now
+        run: |
+          for f in originals backup; do curl -sf -m 60 "${SITE}data/$f.json" -o "old/$f.json" || rm -f "old/$f.json"; done
+          ls -la old
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: '**/requirements.txt'
       - run: pip install -q -r tools/requirements.txt
-        if: steps.due.outputs.go == 'yes'
-
-      - name: Report card against satellites, once a week
-        if: steps.due.outputs.go == 'yes' && steps.due.outputs.score == 'yes'
-        continue-on-error: true
-        run: |
-          python tools/score.py data/score.json
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/score.json
-          git commit -q -m 'Weekly report card' && git pull -q --rebase && git push -q
 
       - name: Spare copy of all models
-        if: steps.due.outputs.go == 'yes'
         run: python tools/backup.py new/backup.json || cp old/backup.json new/backup.json
       - name: The owners' own numbers
-        if: steps.due.outputs.go == 'yes'
-        run: |
-          python tools/originals.py new/originals.json old/originals.json new/backup.json
-          cp data/score.json new/ 2>/dev/null || true
+        run: python tools/originals.py new/originals.json old/originals.json new/backup.json
       - name: Robot visit, like a phone
         id: visit
-        if: steps.due.outputs.go == 'yes'
         continue-on-error: true
         run: |
           python tools/build.py new
           python tools/visit.py _site new/status.json new
       - name: Put the page together
-        if: steps.due.outputs.go == 'yes'
-        run: python tools/build.py new
+        run: |
+          python3 tools/card.py pick new/score.json # once more, because the steps above take minutes
+          python tools/build.py new
 
       - uses: actions/upload-pages-artifact@v5
-        if: steps.due.outputs.go == 'yes' && steps.pages.outputs.on == 'yes'
+        if: needs.look.outputs.address == 'yes'
         with:
           path: _site
       - uses: actions/deploy-pages@v5
-        if: steps.due.outputs.go == 'yes' && steps.pages.outputs.on == 'yes'
+        if: needs.look.outputs.address == 'yes'
       - name: Is the new version live
-        if: steps.due.outputs.go == 'yes' && steps.pages.outputs.on == 'yes'
+        if: needs.look.outputs.address == 'yes'
         run: python3 tools/after.py "$SITE" _site
 
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.due.outputs.go == 'yes' }}
+        if: ${{ !cancelled() }}
         with:
           name: robot
           path: |
             new/status.json
             new/page.png
           retention-days: 5
+          overwrite: true # when the same run is started again
       - name: Say so when the robot found something wrong
         if: steps.visit.outcome == 'failure'
         run: |
           cat new/status.json
           exit 1
+      - name: Say so when the branch of the report card was damaged or could not be read
+        if: needs.look.outputs.trouble == 'yes' || steps.card.outputs.trouble == 'yes'
+        run: exit 1
