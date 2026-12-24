@@ -1,0 +1,14 @@
+{
+ "made": 1797956429790,
+ "days": 90,
+ "used": 57,
+ "models": {
+  "ecmwf_wam": 0.09,
+  "ecmwf_wam025": 0.088,
+  "ncep_gfswave016": 0.135,
+  "ncep_gfswave025": 0.134,
+  "gwam": 0.112,
+  "meteofrance_wave": 0.074
+ },
+ "avg": 0.091
+}
