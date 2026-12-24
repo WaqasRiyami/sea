@@ -27,6 +27,7 @@ It asks up to six wave models and six wind models for the next 16 days, tests ea
 | `tools/` | the owners' numbers, the spare copy, the report card, the robot, the build |
 | `tests/` | the checks, with one frozen moment of real answers |
 | `.github/workflows/site.yml` | runs all of it |
+| branch `report-card` | the last weekly report card, one file; only the workflow writes it, through `tools/card.py` |
 
 To look at it on a computer: `python tools/build.py`, then open a small web server in `_site`.
 

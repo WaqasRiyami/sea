@@ -1,4 +1,5 @@
 """Is there anything to do this hour? Only Python itself is needed, so most hours cost a few seconds.
+The folder also holds card.json, the last good report card, put there by card.py.
 Usage: due.py FOLDER_WITH_WHAT_IS_ON_THE_SITE EVENT PUBLIC_ADDRESS_ON"""
 import json, os, pathlib, sys, time, urllib.request
 
@@ -22,7 +23,7 @@ def main(folder, event, on='yes'):
     if event == 'schedule' and on != 'yes':
         print('nothing to do until the public address is switched on'); return say(False, False)
     now, why = time.time() * 1000, []
-    have, last, card = load(f'{folder}/originals.json').get('models', {}), load(f'{folder}/status.json').get('at', 0), load('data/score.json').get('made', 0)
+    have, last, card = load(f'{folder}/originals.json').get('models', {}), load(f'{folder}/status.json').get('at', 0), load(f'{folder}/card.json').get('made', 0)
     if event != 'schedule':
         why.append(event)
     if now - last > 3 * 36e5:
