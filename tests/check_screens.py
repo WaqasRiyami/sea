@@ -68,7 +68,7 @@ def main(p):
     pg.set_viewport_size({'width': 384, 'height': 760}); pg.wait_for_timeout(150); r = pg.evaluate("()=>{const a=document.querySelector('.g tbody tr:last-child').getBoundingClientRect(),v=document.querySelector('.views').getBoundingClientRect();return[Math.round(a.bottom),Math.round(v.top)]}"); C.say(r[0] <= r[1] + 1, 'and on 384 x 760', r); C(not B.err, 'page errors', B.err[:2]); B.b.close()
     # a cyclone: waves five times as high, long periods, 150 km/h wind
     sea = scaled({'_height': lambda x: x * 5, '_period': lambda x: x * 1.6}); air = scaled({'speed_10m': lambda x: x * 4.5, 'gusts_10m': lambda x: x * 4, 'pressure_msl': lambda x: x - 45, 'precipitation': lambda x: x * 50 + 30})
-    B = Bench(); B.fault = {**dict.fromkeys(WAVE, sea), **dict.fromkeys(WIND, air)}; pg = B.open(p, 384, 760); C.say(B.stat() == '12 of 12 models', 'cyclone numbers are kept, not thrown away', max(float(c[0].split()[0]) for r in B.cells() for c in r if c[0] != '–')); every(B, C, 'cyclone numbers', SIZES[:9] + SIZES[-2:], ('sifah',)); B.b.close()
+    B = Bench(); B.fault = {**dict.fromkeys(WAVE, sea), **dict.fromkeys(WIND, air)}; pg = B.open(p, 384, 760); C.say(B.stat().startswith('12 models') and 'left out' not in B.stat(), 'cyclone numbers are kept, not thrown away', max(float(c[0].split()[0]) for r in B.cells() for c in r if c[0] != '–')); every(B, C, 'cyclone numbers', SIZES[:9] + SIZES[-2:], ('sifah',)); B.b.close()
     axe = os.environ.get('AXE')
     for dark in (True, False):
         B = Bench(**{'originals': F['originals'], 'score': dict(days=90, models=dict.fromkeys(WAVE, .088), avg=.091)}); pg = B.open(p, 384, 760, dark=dark); small = []; faults = {}

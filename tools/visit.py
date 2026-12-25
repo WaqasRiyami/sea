@@ -51,7 +51,7 @@ def main(where, out, pics=None):
                 m['n'] += v['n']; m['off'] += v['off']; m['spare'] |= v['spare']
                 if v['state'] == 'bad' or (v['state'] != 'none' and m['state'] == 'none'):
                     m['state'] = v['state']
-            print(f"{name}: {pg.inner_text('#mod').split(chr(10))[0]} models | {pg.inner_text('#when')} | {q['n']} averages checked, {len(q['bad'])} wrong | {pg.inner_text('#msg') or 'no notice'}")
+            print(f"{name}: {' '.join(pg.inner_text('#mod').split())} | {pg.inner_text('#when')} | {q['n']} averages checked, {len(q['bad'])} wrong | {pg.inner_text('#msg') or 'no notice'}")
         pg.click('.g tbody tr:nth-child(3) button'); pg.wait_for_selector('.days')
         if pg.locator('.pic svg path.cl').count() != 1 or pg.locator('.d tbody tr').count() != 15:
             wrong.append('the day screen is incomplete')
