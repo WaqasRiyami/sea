@@ -21,12 +21,14 @@ NOW = M(26, 7, 41)     # Saturday 07:41 in Muscat: a real check time, before the
 SAT = M(26, 10, 41)    # Saturday 10:41 in Muscat: the first real check after 08:00
 WEEK = 7 * 86400_000
 ALL = {**due.SEA, **due.AIR}
+NO = 'No. Until this is fixed, do not trust the numbers on the page.'
+MAYBE = 'The numbers may still be right, but they could be old or unchecked. Look at the time and the mark at the top of the page before you use them.'
 
 
 def main():
-    clock = [0]; sleeps = []
+    clock = [0]; sleeps = []; hooks = []
     time.time = lambda: clock[0] / 1000
-    time.sleep = lambda s: (sleeps.append(s), clock.__setitem__(0, clock[0] + s * 1000))  # never waits 2 real minutes
+    time.sleep = lambda s: (sleeps.append(s), [h(s) for h in list(hooks)], clock.__setitem__(0, clock[0] + s * 1000))  # never waits 2 real minutes
 
     def iso(t):
         return datetime.datetime.fromtimestamp(t / 1000, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -94,7 +96,9 @@ def main():
             if method == 'GET' and tail == '/issues':
                 state = (q.get('state') or ['open'])[0]; labels = (q.get('labels') or [''])[0].split(',') if q.get('labels') else []
                 out = [x for x in S['issues'] if (state == 'all' or x['state'] == state) and all(any(l['name'] == n for l in x['labels']) for n in labels)]
-                return s.reply(200, out[::-1] if (q.get('direction') or ['desc'])[0] == 'desc' else out)
+                out.sort(key=lambda x: (x.get('created_at') or '', x.get('number', 0)), reverse=(q.get('direction') or ['desc'])[0] == 'desc')  # sort=created
+                per = int((q.get('per_page') or ['30'])[0]); page = int((q.get('page') or ['1'])[0])
+                return s.reply(200, out[(page - 1) * per: page * per])
             mi = re.match(r'^/issues/(\d+)(/comments)?$', tail)
             if mi:
                 x = next((i for i in S['issues'] if i['number'] == int(mi.group(1))), None)
@@ -134,7 +138,7 @@ def main():
         st.update(over); return st
 
     def world(now=NOW):
-        clock[0] = now; sleeps.clear(); S['log'].clear(); S['issues'].clear(); S['labels'].clear(); S['next'] = 100; S['rules'].clear()
+        clock[0] = now; sleeps.clear(); hooks.clear(); S['log'].clear(); S['issues'].clear(); S['labels'].clear(); S['next'] = 100; S['rules'].clear()
         S['page'] = PAGE; S['owner'] = dict(login='WaqasRiyami', type='User'); S['wf_state'] = 'active'
         S['files'] = dict(status=status(now), backup=dict(made=now - 3600_000), originals=dict(made=now - 3600_000))
         S['runs'] = {'site.yml': [run('success'), run('success')], 'watch.yml': []}
@@ -155,6 +159,7 @@ def main():
     def labelled(name, state=None):
         return [x for x in S['issues'] if any(l['name'] == name for l in x['labels']) and (state is None or x['state'] == state)]
     tests = lambda: labelled('sea-alarm-test')
+    partner_issues = lambda: labelled('sea-alarm-partner')
 
     # 1. judge on its own: each fault, the exact limits, and the notes
     now = SAT
@@ -215,10 +220,10 @@ def main():
         return s
 
     C(watch.judge(facts(status=aged(4, 18 * H + 1)), now) == [], 'judge: 4 models 1 ms over 18 hours is fine')
-    C(watch.judge(facts(status=aged(5, 18 * H + 1)), now) == ["5 models have not matched their agencies' files for more than 18 hours"], 'judge: 5 models over 18 hours is a fault')
+    C(watch.judge(facts(status=aged(5, 18 * H + 1)), now) == ["more than 4 models have not matched their agencies' files for more than 18 hours"], 'judge: 5 models over 18 hours is a fault, with fixed wording')
     C(watch.judge(facts(status=aged(12, 18 * H)), now) == [], 'judge: 12 models exactly 18 hours old is fine')
     s = aged(5, 18 * H + 1); s['models'][watch.EXPECTED[4]]['same_at'] = now - 48 * H - 1
-    C(watch.judge(facts(status=s), now) == [f"{watch.EXPECTED[4]} has not matched its agency's file for more than 48 hours", "5 models have not matched their agencies' files for more than 18 hours"], 'judge: one over 48 hours and five over 18 hours both appear')
+    C(watch.judge(facts(status=s), now) == [f"{watch.EXPECTED[4]} has not matched its agency's file for more than 48 hours", "more than 4 models have not matched their agencies' files for more than 18 hours"], 'judge: one over 48 hours and five over 18 hours both appear')
     s = status(now); del s['models']['gwam']['same_at']
     C(watch.judge(facts(status=s), now) == [] and 'cannot tell yet since when gwam is unchecked' in watch.notes(facts(status=s)), 'judge: absent same_at does not alarm and notes it')
     C(watch.judge(facts(status=with_model('gwam', same_at=None)), now) == [] and 'cannot tell yet since when gwam is unchecked' in watch.notes(facts(status=with_model('gwam', same_at=None))), 'judge: null same_at does not alarm and notes it')
@@ -274,14 +279,15 @@ def main():
                               ('status old', old_status, 'the last robot visit was more than 9 hours ago'), ('visit not ok', bad_ok, 'the robot visit found a problem: the page did not answer'),
                               ('model missing', missing_model, 'data/status.json does not list exactly the 12 expected models'), ('model bad', bad_model, "gem_global does not match its agency's file"),
                               ('same_at old', stale_same, "icon_global has not matched its agency's file for more than 48 hours"),
-                              ('many same_at old', many_same, "5 models have not matched their agencies' files for more than 18 hours"),
+                              ('many same_at old', many_same, "more than 4 models have not matched their agencies' files for more than 18 hours"),
                               ('backup old', old_backup, 'data/backup.json is more than 30 hours old'), ('originals missing', no_originals, 'data/originals.json cannot be read'),
                               ('site failed twice', site_failed, 'the last two runs of the site workflow site.yml failed')]:
         world(); setup(); r, out = quiet('check')
         mine = [x for x in S['issues'] if x['user']['login'] == watch.BOT]
+        trust, other = (NO, MAYBE) if name in ('page down', 'wrong page', 'visit not ok', 'model bad') else (MAYBE, NO)
         C(r == 0 and sleeps == [120] and len(mine) == 1 and mine[0]['title'] == 'Sea page: ' + want and mine[0]['state'] == 'open'
           and [l['name'] for l in mine[0]['labels']] == ['sea-alarm'] and [a['login'] for a in mine[0]['assignees']] == ['WaqasRiyami']
-          and '@WaqasRiyami' in mine[0]['body'] and watch.TODO in mine[0]['body'] and 'cannot be trusted' in mine[0]['body'] and want in out,
+          and '@WaqasRiyami' in mine[0]['body'] and watch.TODO in mine[0]['body'] and trust in mine[0]['body'] and other not in mine[0]['body'] and want in out,
           'fault alone: ' + name, mine[0]['title'] if mine else out[-120:])
 
     # 4. only the state counts for bad; off above 0 with newer, none or older stays quiet
@@ -309,14 +315,15 @@ def main():
 
     # 6. opening, repeating, changing and closing
     world(); S['files']['status'] = None; r1, _ = quiet('check'); first = S['issues'][0]
-    C(r1 == 0 and len(S['issues']) == 1 and sleeps == [120] and first['state'] == 'open', 'open on a fault: one issue, assigned and mentioned')
+    C(r1 == 0 and len(S['issues']) == 1 and sleeps == [120] and first['state'] == 'open' and MAYBE in first['body'] and NO not in first['body'], 'open on a fault: one issue, assigned and mentioned, old-or-unchecked trust line')
     n0 = len(sleeps); r2, out2 = quiet('check')
     C(r2 == 0 and len(S['issues']) == 1 and first['comments'] == 0 and first['state'] == 'open' and len(sleeps) == n0 + 1 and 'already reports this' in out2,
       'same fault again: looked twice again, still one issue, no comment', out2[-100:])
     S['files']['status'] = status(clock[0]); S['page'] = None; r3, _ = quiet('check')
     C(r3 == 0 and len(S['issues']) == 1 and first['comments'] == 1 and first['state'] == 'open' and first['title'] == 'Sea page: the page does not open'
-      and 'What is wrong now' in first['thread'][0]['body'] and 'the page does not open' in first['thread'][0]['body'] and 'data/status.json' not in first['body'],
-      'changed fault: one comment and the issue now says the new fault', first['title'])
+      and 'What is wrong now' in first['thread'][0]['body'] and 'the page does not open' in first['thread'][0]['body'] and 'data/status.json' not in first['body']
+      and NO in first['thread'][0]['body'] and MAYBE not in first['thread'][0]['body'] and NO in first['body'] and MAYBE not in first['body'],
+      'changed fault: one comment, the issue now says the new fault and changes from old-or-unchecked to do-not-trust', first['title'])
     S['page'] = PAGE; r4, _ = quiet('check'); last = first['thread'][-1]['body']
     C(r4 == 0 and first['state'] == 'closed' and first['comments'] == 2 and last.startswith('Fixed: the page does not open'), 'all good again: one Fixed comment and closed', last[:80])
     n0 = len(sleeps); r5, out5 = quiet('check')
@@ -388,14 +395,14 @@ def main():
     r, out = partner([run('success', 'schedule', 'completed', NOW - 3 * H)]); C(r == 0 and 'alarm is alive' in out and '3.0 hours ago' in out, 'partner: a scheduled run 3 hours ago: alive', out[-80:])
     r, out = partner([run('success', 'schedule', 'completed', NOW - 26 * H)]); C(r == 0, 'partner: exactly 26 hours: still alive')
     r, out = partner([run('success', 'schedule', 'completed', NOW - 26 * H + 1000)]); C(r == 0, 'partner: 1 second under 26 hours: still alive')
-    r, out = partner([run('success', 'schedule', 'completed', NOW - 26 * H - 1000)]); C(r == 1 and 'more than 26' in out, 'partner: 1 second more than 26 hours: exit 1 with the reason', out[-80:])
-    r, out = partner([run('success', 'schedule', 'completed', NOW - 40 * H)]); C(r == 1 and '40.0 hours ago' in out, 'partner: stale 40 hours: exit 1')
-    r, out = partner([run('success', 'schedule', 'completed', NOW - 1 * H)], state='disabled_manually'); C(r == 1 and 'switched off' in out and 'disabled_manually' in out, 'partner: workflow switched off: exit 1', out[-80:])
-    r, out = partner([run('success', 'schedule', 'completed', NOW - 1 * H)], state='disabled_inactivity'); C(r == 1 and 'switched off' in out, 'partner: switched off by inactivity: exit 1')
-    r, out = partner([run('success', 'workflow_dispatch', 'completed', NOW - 1 * H)]); C(r == 0 and 'never' in out, 'partner: a manual run is not a scheduled run')
-    r, out = partner([run('success', 'workflow_dispatch', 'completed', NOW - 1 * H), run('success', 'schedule', 'completed', NOW - 30 * H)]); C(r == 1, 'partner: a recent manual run does not hide a stale scheduled one')
-    r, out = partner([run('failure', 'schedule', 'completed', NOW - 30 * H), run('success', 'schedule', 'completed', NOW - 2 * H)]); C(r == 0, 'partner: the newest finished scheduled run counts')
-    r, out = partner([run('success', 'schedule', 'in_progress', NOW - 1 * H), run('success', 'schedule', 'completed', NOW - 30 * H)]); C(r == 1, 'partner: a run still going does not count as finished')
+    r, out = partner([run('success', 'schedule', 'completed', NOW - 26 * H - 1000)]); C(r == 0 and 'more than 26' in out and len(partner_issues()) == 1, 'partner: 1 second more than 26 hours: exit 0 with the reason, partner issue opened', out[-80:])
+    r, out = partner([run('success', 'schedule', 'completed', NOW - 40 * H)]); C(r == 0 and '40.0 hours ago' in out and len(partner_issues()) == 1, 'partner: stale 40 hours: exit 0, partner issue opened')
+    r, out = partner([run('success', 'schedule', 'completed', NOW - 1 * H)], state='disabled_manually'); C(r == 0 and 'switched off' in out and 'disabled_manually' in out and len(partner_issues()) == 1, 'partner: workflow switched off: exit 0, partner issue opened', out[-80:])
+    r, out = partner([run('success', 'schedule', 'completed', NOW - 1 * H)], state='disabled_inactivity'); C(r == 0 and 'switched off' in out and len(partner_issues()) == 1, 'partner: switched off by inactivity: exit 0, partner issue opened')
+    r, out = partner([run('success', 'workflow_dispatch', 'completed', NOW - 1 * H)]); C(r == 0 and 'never' in out and partner_issues() == [], 'partner: a manual run is not a scheduled run')
+    r, out = partner([run('success', 'workflow_dispatch', 'completed', NOW - 1 * H), run('success', 'schedule', 'completed', NOW - 30 * H)]); C(r == 0 and 'more than 26' in out and len(partner_issues()) == 1, 'partner: a recent manual run does not hide a stale scheduled one')
+    r, out = partner([run('failure', 'schedule', 'completed', NOW - 30 * H), run('success', 'schedule', 'completed', NOW - 2 * H)]); C(r == 0 and 'alive' in out and partner_issues() == [], 'partner: the newest finished scheduled run counts')
+    r, out = partner([run('success', 'schedule', 'in_progress', NOW - 1 * H), run('success', 'schedule', 'completed', NOW - 30 * H)]); C(r == 0 and 'more than 26' in out and len(partner_issues()) == 1, 'partner: a run still going does not count as finished')
     world(NOW); S['runs']['watch.yml'] = [dict(conclusion='success', event='schedule', status='completed', created_at=iso(NOW - 3 * H))]; r, out = quiet('partner')
     C(r == 0 and 'alive' in out, 'partner: without run_started_at the created time is used')
     world(NOW); refuse('GET', r'/actions/workflows/watch\.yml$', 500); r, out = quiet('partner')
@@ -407,21 +414,18 @@ def main():
     def stale(hours=30):
         return [run('success', 'schedule', 'completed', NOW - hours * H)]
 
-    def partner_issues():
-        return labelled('sea-alarm-partner')
-
     world(NOW); S['runs']['watch.yml'] = stale(); r, out = quiet('partner'); pi = partner_issues()
-    C(r == 1 and 'more than 26' in out and len(S['issues']) == 1 and len(pi) == 1 and pi[0]['title'] == 'Sea page: the alarm itself has stopped'
+    C(r == 0 and 'more than 26' in out and len(S['issues']) == 1 and len(pi) == 1 and pi[0]['title'] == 'Sea page: the alarm itself has stopped'
       and pi[0]['state'] == 'open' and [l['name'] for l in pi[0]['labels']] == ['sea-alarm-partner'] and [a['login'] for a in pi[0]['assignees']] == ['WaqasRiyami']
       and '@WaqasRiyami' in pi[0]['body'] and 'the last finished scheduled run of watch.yml started 30.0 hours ago, more than 26' in pi[0]['body']
       and watch.TODO in pi[0]['body'] and 'cannot say' in pi[0]['body'],
-      'partner dead: prints why, exits 1 and opens the one alarm-stopped issue, assigned and mentioned', pi[0]['title'] if pi else out[-120:])
+      'partner dead: prints why, exits 0 and opens the one alarm-stopped issue, assigned and mentioned', pi[0]['title'] if pi else out[-120:])
     r, out = quiet('partner'); pi = partner_issues()
-    C(r == 1 and 'more than 26' in out and len(S['issues']) == 1 and len(pi) == 1 and pi[0]['comments'] == 0 and pi[0]['state'] == 'open' and 'already reports' in out,
-      'partner dead again: stays quiet while the issue is open, still exit 1', out[-100:])
+    C(r == 0 and 'more than 26' in out and len(S['issues']) == 1 and len(pi) == 1 and pi[0]['comments'] == 0 and pi[0]['state'] == 'open' and 'already reports' in out,
+      'partner dead again: stays quiet while the issue is open, exit 0', out[-100:])
     S['wf_state'] = 'disabled_manually'; r, out = quiet('partner'); pi = partner_issues()
-    C(r == 1 and 'switched off' in out and len(S['issues']) == 1 and pi[0]['comments'] == 0 and pi[0]['title'] == 'Sea page: the alarm itself has stopped',
-      'partner switched off while its issue is open: still quiet, exit 1')
+    C(r == 0 and 'switched off' in out and len(S['issues']) == 1 and pi[0]['comments'] == 0 and pi[0]['title'] == 'Sea page: the alarm itself has stopped',
+      'partner switched off while its issue is open: still quiet, exit 0')
     S['wf_state'] = 'active'; S['runs']['watch.yml'] = [run('success', 'schedule', 'completed', NOW - 2 * H)]; r, out = quiet('partner'); pi = partner_issues()
     last = pi[0]['thread'][-1]['body'] if pi and pi[0].get('thread') else ''
     C(r == 0 and 'alarm is alive' in out and pi[0]['state'] == 'closed' and pi[0]['comments'] == 1 and last.startswith('Fixed: the alarm itself is running again') and 'started 30.0 hours ago' in last,
@@ -429,7 +433,7 @@ def main():
     r, out = quiet('partner')
     C(r == 0 and pi[0]['comments'] == 1 and len(S['issues']) == 1 and 'alarm is alive' in out, 'partner alive again next time: nothing more said')
     world(NOW); S['wf_state'] = 'disabled_manually'; r, out = quiet('partner'); pi = partner_issues()
-    C(r == 1 and 'switched off' in out and len(S['issues']) == 1 and pi and pi[0]['title'] == 'Sea page: the alarm itself has stopped'
+    C(r == 0 and 'switched off' in out and len(S['issues']) == 1 and pi and pi[0]['title'] == 'Sea page: the alarm itself has stopped'
       and 'switched off (state: disabled_manually)' in pi[0]['body'] and '@WaqasRiyami' in pi[0]['body'] and [a['login'] for a in pi[0]['assignees']] == ['WaqasRiyami'],
       'partner switched off: same partner issue, with the reason', out[-120:])
     S['wf_state'] = 'active'; S['runs']['watch.yml'] = stale(1); r, out = quiet('partner'); pi = partner_issues()
@@ -439,7 +443,7 @@ def main():
     S['issues'].append(dict(number=70, title='Sea page: the alarm itself has stopped', body='fake', state='open', labels=[{'name': 'sea-alarm-partner'}],
                             user={'login': 'mallory'}, assignees=[], created_at=iso(NOW), comments=0))
     r, out = quiet('partner'); mine = [x for x in partner_issues() if x['user']['login'] == watch.BOT]
-    C(r == 1 and len(mine) == 1 and mine[0]['number'] != 70 and S['issues'][0]['comments'] == 0 and S['issues'][0]['state'] == 'open',
+    C(r == 0 and len(mine) == 1 and mine[0]['number'] != 70 and S['issues'][0]['comments'] == 0 and S['issues'][0]['state'] == 'open',
       "partner: a stranger's alarm-stopped issue is ignored", out[-100:])
     world(NOW); S['runs']['watch.yml'] = [run('success', 'schedule', 'completed', NOW - 1 * H)]; S['labels'].add('sea-alarm-partner')
     S['issues'].append(dict(number=71, title='fake', body='fake', state='open', labels=[{'name': 'sea-alarm-partner'}], user={'login': 'mallory'}, assignees=[], created_at=iso(NOW), comments=0))
@@ -467,6 +471,74 @@ def main():
     S['files']['status'] = status(clock[0]); r, out = quiet('check')
     C(r == 0 and al[0]['state'] == 'closed' and p['state'] == 'open' and p['comments'] == 0 and not any('/issues/77' in x[1] for x in S['log']),
       'check all well again: closes only its own issue, partner issue still untouched')
+
+    # 10d. review corrections: newest issues first across pages; dead partner exits 0; trust by kind; faults stay across looks
+    # (1) more than 100 older closed weekly tests: the one from this week is on the first page when newest comes first
+    world(SAT)
+    for i in range(1, 106):
+        S['issues'].append(dict(number=i, title='Sea page: weekly test, the alarm works', body='old', state='closed', labels=[{'name': 'sea-alarm-test'}],
+                                user={'login': watch.BOT}, assignees=[], created_at=iso(SAT - (130 - i) * 24 * H), comments=0))
+    S['issues'].append(dict(number=106, title='Sea page: weekly test, the alarm works', body='this week', state='closed', labels=[{'name': 'sea-alarm-test'}],
+                            user={'login': watch.BOT}, assignees=[], created_at=iso(SAT), comments=0))
+    S['next'] = 500
+    r, out = quiet('check')
+    C(r == 0 and len(S['issues']) == 106 and 'already sent this week' in out and not any(x[0] == 'POST' for x in S['log']),
+      'weekly: more than 100 older test issues, one from this week still seen (newest first), so nothing is sent', out[-120:])
+
+    # (2) partner dead exits 0, so the site.yml runs stay passing and a revived alarm sees no fault
+    world(NOW); S['runs']['watch.yml'] = stale(40); S['runs']['site.yml'] = [run('success', 'schedule', 'completed', NOW - 2 * H)]
+    def site_tick():
+        """One run of the other workflow: a non-zero exit would mark this site.yml run as failed."""
+        rc, text = quiet('partner')
+        S['runs']['site.yml'].insert(0, run('success' if rc == 0 else 'failure', 'schedule', 'completed', clock[0]))
+        return rc, text
+    r1, o1 = site_tick(); r2, o2 = site_tick()
+    C(r1 == 0 and r2 == 0 and 'opened issue' in o1 and 'already reports' in o2 and [x['conclusion'] for x in S['runs']['site.yml'][:2]] == ['success', 'success'],
+      'partner dead: opening the partner issue and finding it already open both exit 0, so the site.yml runs pass', [o1[-80:], o2[-80:]])
+    S['runs']['watch.yml'] = [run('success', 'schedule', 'completed', NOW - 1 * H)]
+    r3, out3 = quiet('check')
+    C(r3 == 0 and labelled('sea-alarm', 'open') == [] and 'confirmed faults: none' in out3 and 'site.yml: the last two finished runs ended success and success' in out3,
+      'alarm revived after dead partner runs: no false "site.yml failed" fault', out3[-180:])
+
+    # (3) the trust line follows the kind of fault, and a strong fault anywhere wins
+    world(); S['files']['backup'] = dict(made=NOW - 31 * H); r, out = quiet('check'); body = S['issues'][0]['body']
+    C(r == 0 and MAYBE in body and NO not in body, 'trust: a stale backup says the numbers may be old or unchecked, not wrong', body[:200])
+    world(); S['page'] = None; S['files']['backup'] = dict(made=NOW - 31 * H); r, out = quiet('check'); body = S['issues'][0]['body']
+    C(r == 0 and NO in body and MAYBE not in body and 'the page does not open' in body and 'more than 30 hours old' in body,
+      'trust: a strong fault (page does not open) with a soft one (backup old) says do not trust', body[:220])
+    s = status(NOW); s['at'] = NOW - 10 * H; s['ok'] = False; s['note'] = 'broken'; s['models']['gwam']['state'] = 'bad'
+    world(); S['files']['status'] = s; r, out = quiet('check'); body = S['issues'][0]['body']
+    C(r == 0 and NO in body and MAYBE not in body and body.index('more than 9 hours ago') < body.index('found a problem: broken') < body.index("gwam does not match its agency's file"),
+      'trust: a strong fault later in the list (robot problem, bad model) still says do not trust', body[:300])
+
+    # (4) a count changing between the looks keeps the fault, with fixed words, and no new comment when it moves again
+    world(); s = status(NOW)
+    for m in watch.EXPECTED[:5]: s['models'][m]['same_at'] = NOW - 18 * H - 1
+    S['files']['status'] = s
+    def more_old(_):
+        t = status(clock[0])
+        for m in watch.EXPECTED[:7]: t['models'][m]['same_at'] = clock[0] - 19 * H
+        S['files']['status'] = t
+    hooks.append(more_old)
+    r, out = quiet('check'); iss = S['issues'][0] if S['issues'] else None
+    C(r == 0 and len(S['issues']) == 1 and iss['title'] == "Sea page: more than 4 models have not matched their agencies' files for more than 18 hours"
+      and iss['body'].count('more than 4 models have not matched their agencies\' files for more than 18 hours') == 1 and re.search(r'\b[57] models', iss['body']) is None,
+      'count changing between looks: the fixed wording keeps the fault, with no count in the text', iss['body'][:220] if iss else out[-160:])
+    r, out = quiet('check')
+    C(r == 0 and len(S['issues']) == 1 and iss and iss['comments'] == 0 and 'already reports this' in out, 'count still moving: same fixed fault, no new comment', out[-100:])
+
+    # (4b) the robot's note changing between the looks keeps the fault, using the second look's text
+    world(); s = status(NOW); s['ok'] = False; s['note'] = 'first reason'
+    S['files']['status'] = s
+    def other_note(_):
+        t = status(clock[0]); t['ok'] = False; t['note'] = 'second reason'; S['files']['status'] = t
+    hooks.append(other_note)
+    r, out = quiet('check'); iss = S['issues'][0] if S['issues'] else None
+    C(r == 0 and len(S['issues']) == 1 and 'the robot visit found a problem: second reason' in iss['body'] and 'first reason' not in iss['body']
+      and 'second look: the robot visit found a problem: second reason' in out,
+      'note changing between looks: the fault stays, with the second look text', iss['body'][:220] if iss else out[-160:])
+    r, out = quiet('check')
+    C(r == 0 and len(S['issues']) == 1 and iss and iss['comments'] == 0 and 'already reports this' in out, 'note changed to a new text: still the same fault, no comment', out[-100:])
 
     # 11. GitHub refusing a request: visible failure and a non-zero exit
     world(); S['files']['status'] = None; refuse('POST', r'/repos/WaqasRiyami/sea/issues$', 500); r, out = quiet('check')

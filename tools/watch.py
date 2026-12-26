@@ -19,7 +19,8 @@ STATUS_OLD, SAME_OLD, SAME_MANY_OLD, SAME_MANY, MADE_OLD, PARTNER_OLD = 9 * HOUR
 FAILED = ('failure', 'timed_out', 'startup_failure')  # run conclusions that count as a failed run
 MUSCAT = datetime.timezone(datetime.timedelta(hours=4))
 TODO = 'Open your Claude chat about the sea forecast and ask to look at this.'
-TRUST = 'Can the numbers on the page be trusted? No. Until this is fixed, the numbers on the page cannot be trusted.'
+TRUST_NO = 'No. Until this is fixed, do not trust the numbers on the page.'
+TRUST_MAYBE = 'The numbers may still be right, but they could be old or unchecked. Look at the time and the mark at the top of the page before you use them.'
 TEST_TITLE = 'Sea page: weekly test, the alarm works'
 PARTNER_TITLE = 'Sea page: the alarm itself has stopped'
 PARTNER_TRUST = 'Can the numbers on the page be trusted? The alarm cannot say while it is not running. A problem with the page could go unnoticed.'
@@ -40,75 +41,88 @@ def num(x):
     return type(x) is int or (type(x) is float and math.isfinite(x))
 
 
-def judge(facts, now):
-    """The plain-English faults in the facts, as a list; decides only, without fetching or speaking. now is in milliseconds."""
+def faults_of(facts, now):
+    """The faults found in the facts as (key, text) pairs. The key names the fault, the same in both looks even when the
+    robot's note or a count changes; the text is the plain-English fault for the issue. now is in milliseconds."""
     f = []
     page = facts.get('page')
     if page is None:
-        f.append('the page does not open')
+        f.append((('page',), 'the page does not open'))
     elif 'Muscat sea forecast' not in page:
-        f.append('the page does not say "Muscat sea forecast"')
+        f.append((('page-says',), 'the page does not say "Muscat sea forecast"'))
     st = facts.get('status')
     if type(st) is not dict:
-        f.append('data/status.json cannot be read')
+        f.append((('status',), 'data/status.json cannot be read'))
     else:
         at = st.get('at')
         if not num(at):
-            f.append('the time of the last robot visit is broken')
+            f.append((('at-broken',), 'the time of the last robot visit is broken'))
         elif at > now + SKEW:
-            f.append('the time of the last robot visit is in the future')
+            f.append((('at-future',), 'the time of the last robot visit is in the future'))
         elif now - at > STATUS_OLD:
-            f.append('the last robot visit was more than 9 hours ago')
+            f.append((('at-old',), 'the last robot visit was more than 9 hours ago'))
         ok = st.get('ok')
         if ok is False:
             note = clean(st.get('note')) if st.get('note') is not None else ''
-            f.append('the robot visit found a problem' + (': ' + note if note else ''))
+            f.append((('visit-bad',), 'the robot visit found a problem' + (': ' + note if note else '')))
         elif ok is not True:
-            f.append('data/status.json does not say whether the robot visit was fine')
+            f.append((('ok-unknown',), 'data/status.json does not say whether the robot visit was fine'))
         models = st.get('models')
         if type(models) is not dict:
-            f.append('data/status.json does not list exactly the 12 expected models')
+            f.append((('models',), 'data/status.json does not list exactly the 12 expected models'))
         else:
             if set(models) != set(EXPECTED):
-                f.append('data/status.json does not list exactly the 12 expected models')
+                f.append((('models',), 'data/status.json does not list exactly the 12 expected models'))
             many = 0
             for m in EXPECTED:
                 e = models.get(m)
                 if type(e) is not dict:
                     continue
                 if e.get('state') == 'bad':  # only the state counts; "off" above 0 with "newer" is normal after a new run
-                    f.append(f'{m} does not match its agency\'s file')
+                    f.append((('bad', m), f'{m} does not match its agency\'s file'))
                 s = e.get('same_at')
                 if s is None:  # absent or null: not a fault yet, see notes()
                     continue
                 if not num(s):
-                    f.append(f'the last time {m} matched its agency\'s file is broken')
+                    f.append((('same-broken', m), f'the last time {m} matched its agency\'s file is broken'))
                 elif s > now + SKEW:
-                    f.append(f'the last time {m} matched its agency\'s file is in the future')
+                    f.append((('same-future', m), f'the last time {m} matched its agency\'s file is in the future'))
                 else:
                     age = now - s
                     if age > SAME_OLD:
-                        f.append(f'{m} has not matched its agency\'s file for more than 48 hours')
+                        f.append((('same-old', m), f'{m} has not matched its agency\'s file for more than 48 hours'))
                     if age > SAME_MANY_OLD:
                         many += 1
             if many > SAME_MANY:
-                f.append(f'{many} models have not matched their agencies\' files for more than 18 hours')
+                f.append((('same-many',), f'more than {SAME_MANY} models have not matched their agencies\' files for more than 18 hours'))
     for name in ('backup', 'originals'):
         j = facts.get(name)
         if type(j) is not dict:
-            f.append(f'data/{name}.json cannot be read')
+            f.append((('file', name), f'data/{name}.json cannot be read'))
         else:
             made = j.get('made')
             if not num(made):
-                f.append(f'the made time in data/{name}.json is broken')
+                f.append((('made-broken', name), f'the made time in data/{name}.json is broken'))
             elif made > now + SKEW:
-                f.append(f'the made time in data/{name}.json is in the future')
+                f.append((('made-future', name), f'the made time in data/{name}.json is in the future'))
             elif now - made > MADE_OLD:
-                f.append(f'data/{name}.json is more than 30 hours old')
+                f.append((('made-old', name), f'data/{name}.json is more than 30 hours old'))
     runs = facts.get('site_runs')
     if type(runs) is list and len(runs) >= 2 and runs[0] in FAILED and runs[1] in FAILED:
-        f.append('the last two runs of the site workflow site.yml failed')
+        f.append((('site-runs',), 'the last two runs of the site workflow site.yml failed'))
     return f
+
+
+def judge(facts, now):
+    """The plain-English faults in the facts, as a list; decides only, without fetching or speaking. now is in milliseconds."""
+    return [text for _, text in faults_of(facts, now)]
+
+
+def wrong_numbers(keys):
+    """True when any of these fault keys (from faults_of) means the numbers on the page may be wrong or unseen: the page
+    did not open or is the wrong page, the robot visit found a problem, or a model differs from its agency's file. Other
+    faults only leave the numbers old or unchecked. The robot's note is never searched."""
+    return any(k[0] in ('page', 'page-says', 'visit-bad', 'bad') for k in keys)
 
 
 def notes(facts):
@@ -189,8 +203,9 @@ def need(method, path, data=None):
 
 
 def bot_issues(label, state='open'):
-    """Issues of ours carrying the label: label AND author github-actions[bot]. Others' issues are never trusted or touched."""
-    q = urllib.parse.urlencode({'state': state, 'labels': label, 'sort': 'created', 'direction': 'asc', 'per_page': 100})
+    """Issues of ours carrying the label: label AND author github-actions[bot]. Others' issues are never trusted or touched.
+    Asks for the newest first, so a page holds the newest ones; the answer is sorted by number as before."""
+    q = urllib.parse.urlencode({'state': state, 'labels': label, 'sort': 'created', 'direction': 'desc', 'per_page': 100})
     j = need('GET', f'/repos/{repo()}/issues?{q}')
     if type(j) is not list:
         raise Fail('GitHub sent no list of issues')
@@ -252,9 +267,10 @@ def title(faults):
     return t[:256]
 
 
-def alarm_body(faults, who, changed=False):
+def alarm_body(faults, who, changed=False, wrong=False):
+    trust = TRUST_NO if wrong else TRUST_MAYBE
     lines = [f'@{who} ' + ('The problem with the sea forecast page has changed.' if changed else 'The sea forecast alarm found a problem on the page.'),
-             '', 'What is wrong now:' if changed else 'What is wrong:', *[f'- {x}' for x in faults], '', TRUST, '',
+             '', 'What is wrong now:' if changed else 'What is wrong:', *[f'- {x}' for x in faults], '', 'Can the numbers on the page be trusted? ' + trust, '',
              'What to do: ' + TODO, '', marker(faults)]
     return '\n'.join(lines)
 
@@ -288,8 +304,9 @@ def send_test(facts):
     return n
 
 
-def speak(faults, facts):
-    """Say in GitHub issues what judge found: open, stay quiet on a repeat, comment on a change, or say Fixed and close."""
+def speak(faults, facts, wrong=False):
+    """Say in GitHub issues what judge found: open, stay quiet on a repeat, comment on a change, or say Fixed and close.
+    wrong says whether the numbers themselves may be wrong or unseen, for the trust line in the issue text."""
     ours = bot_issues('sea-alarm', 'open')
     cur = ours[0] if ours else None
     if not faults:
@@ -305,14 +322,14 @@ def speak(faults, facts):
     if not cur:
         who = target()
         ensure_label('sea-alarm', 'b60205', 'The sea forecast alarm found a problem')
-        j = need('POST', f'/repos/{repo()}/issues', {'title': title(faults), 'body': alarm_body(faults, who), 'labels': ['sea-alarm'], 'assignees': [who]})
+        j = need('POST', f'/repos/{repo()}/issues', {'title': title(faults), 'body': alarm_body(faults, who, wrong=wrong), 'labels': ['sea-alarm'], 'assignees': [who]})
         print(f'alarm: opened issue #{j.get("number") if type(j) is dict else "?"}: {title(faults)}')
         return
     if marked(cur.get('body')) == faults:
         print(f'alarm: issue #{cur["number"]} already reports this; staying quiet')
         return
     who = target()
-    body = alarm_body(faults, who, changed=True)
+    body = alarm_body(faults, who, changed=True, wrong=wrong)
     need('POST', f'/repos/{repo()}/issues/{cur["number"]}/comments', {'body': body})
     need('PATCH', f'/repos/{repo()}/issues/{cur["number"]}', {'title': title(faults), 'body': body})
     print(f'alarm: issue #{cur["number"]} changed to: {title(faults)}')
@@ -429,27 +446,34 @@ def weekly(facts, now):
 def check():
     facts = gather()
     now = now_ms()
-    faults = judge(facts, now)
-    if faults:
+    first = faults_of(facts, now)
+    faults = [text for _, text in first]
+    wrong = False
+    if first:
         print('something looks wrong:', '; '.join(faults), '- looking again in 2 minutes')
         time.sleep(WAIT)
         facts = gather()
         now = now_ms()
-        again = set(judge(facts, now))
-        faults = [x for x in faults if x in again]
-        print('second look:', '; '.join(sorted(again)) if again else 'no faults')
+        look = faults_of(facts, now)
+        again = dict(look)  # matched by key, so a changed note or count keeps the fault; the second look's text is used
+        confirmed = [(key, again[key]) for key, _ in first if key in again]
+        faults = [text for _, text in confirmed]
+        wrong = wrong_numbers([key for key, _ in confirmed])
+        print('second look:', '; '.join(text for _, text in look) if look else 'no faults')
     for line in notes(facts):
         print(line)
     print('confirmed faults:', '; '.join(faults) if faults else 'none')
-    speak(faults, facts)
+    speak(faults, facts, wrong)
     weekly(facts, now)
     return 0
 
 
 def partner():
     """For the other workflow: is the alarm switched on and did its last scheduled run finish within 26 hours?
-    When it is dead, print why, open (once) the sea-alarm-partner issue and exit 1; when it runs again, say Fixed and
-    close that issue. Never scheduled, or GitHub does not answer: print it and exit 0, opening nothing."""
+    When it is dead, print why and open (once) the sea-alarm-partner issue, staying quiet while it is open; exit 0 then,
+    because the site runs must not fail while the alarm is down. Exit 1 only when the owner cannot be told (Fail).
+    When it runs again, say Fixed and close that issue. Never scheduled, or GitHub does not answer: print it and exit 0,
+    opening nothing."""
     try:
         wf = need('GET', f'/repos/{repo()}/actions/workflows/watch.yml')
     except Fail as e:
@@ -463,7 +487,7 @@ def partner():
         reason = f'the alarm workflow watch.yml is switched off (state: {state})'
         print('partner:', reason)
         partner_report(reason)
-        return 1
+        return 0
     try:
         j = need('GET', f'/repos/{repo()}/actions/workflows/watch.yml/runs?event=schedule&status=completed&per_page=10')
     except Fail as e:
@@ -493,7 +517,7 @@ def partner():
         reason = f'the last finished scheduled run of watch.yml started {age:.1f} hours ago, more than 26'
         print('partner:', reason)
         partner_report(reason)
-        return 1
+        return 0
     partner_fixed()
     print(f'partner: the alarm is alive; the last finished scheduled run started {max(age, 0):.1f} hours ago')
     return 0
