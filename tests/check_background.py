@@ -127,7 +127,7 @@ def main():
     o = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
     C.say(o.returncode == 0 and o.stdout.strip() == 'False', 'importing visit.py brings in no browser', (o.stdout.strip(), o.stderr[-100:]))
 
-    # 3. the workflow: four minutes, the new test steps, the previous status handed to the robot, and the alarm check
+    # 3. the workflow: four minutes, the new test steps, the previous status handed to the robot, and no job that can write more than it needs
     y = (ROOT / '.github/workflows/site.yml').read_text(encoding='utf-8')
     try:
         import yaml
@@ -148,23 +148,12 @@ def main():
     cron = next((l for l in y.splitlines() if 'cron:' in l), '')
     C.say('GitHub skips' in cron, 'the schedule says in a comment that GitHub skips many starts', cron.strip()[:110])
     test_job, site_job = y.split('\n  test:\n', 1)[1].split('\n  look:\n', 1)[0], y.split('\n  site:\n', 1)[1]
-    for cmd, name in (('python tests/check_chart.py', "The agency's chart, midnight and noon"), ('python tests/check_background.py', 'When the background check runs and what it says'), ('python tests/check_watch.py', 'The alarm rules')):
+    for cmd, name in (('python tests/check_chart.py', "The agency's chart, midnight and noon"), ('python tests/check_background.py', 'When the background check runs and what it says')):
         C.say(name in test_job and 'run: ' + cmd in test_job, f'the test job runs {cmd}')
     C.say('for f in originals backup status; do' in site_job, 'the site job fetches status.json from the live site')
     C.say('python tools/visit.py _site new/status.json new old/status.json' in site_job, 'the previous status is passed to visit.py as the fourth argument')
-    if wf:
-        steps = wf['jobs']['site']['steps']; a = steps[-1]; perms = wf['jobs']['site'].get('permissions', {})
-        C.say(a.get('name') == 'Is the alarm still running' and a.get('if') == '${{ !cancelled() }}' and a.get('env', {}).get('GH_TOKEN') == '${{ github.token }}' and a.get('run') == 'python3 tools/watch.py partner' and perms.get('actions') == 'read',
-              'the last step of the job "site" checks the alarm, even after a failure', a)
-        C.say(perms.get('issues') == 'write' and all((v.get('permissions') or {}).get('issues') != 'write' for name, v in wf['jobs'].items() if name != 'site') and (wf.get('permissions') or {}).get('issues') != 'write',
-              'only the job "site" may open an issue, so the alarm can say it has stopped', perms)
-    else:
-        alarm = r"- name: Is the alarm still running\n        if: \$\{\{ !cancelled\(\) \}\}\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n        run: python3 tools/watch\.py partner$"
-        C.say(bool(re.search(alarm, site_job.rstrip())) and 'actions: read' in site_job.split('    steps:')[0],
-              'the last step of the job "site" checks the alarm, even after a failure')
-        others = y.split('\n  site:\n')[0]
-        C.say('issues: write' in site_job.split('    steps:')[0] and 'issues: write' not in others,
-              'only the job "site" may open an issue, so the alarm can say it has stopped')
+    grants = sorted(set(re.findall(r'^\s+([a-z-]+): write\b', y, re.M)))
+    C.say(grants == ['contents', 'id-token', 'pages'] and 'contents: write' not in site_job, 'no job may write anything but the report card and the page', grants)
     return C.end()
 
 

@@ -47,8 +47,6 @@ jobs:
         run: python tests/check_chart.py
       - name: When the background check runs and what it says
         run: python tests/check_background.py
-      - name: The alarm rules
-        run: python tests/check_watch.py
       - name: The version on the screen is the version that runs
         run: python tests/check_version.py
 
@@ -152,8 +150,6 @@ jobs:
       contents: read
       pages: write
       id-token: write
-      actions: read # the last step asks whether the weekly alarm is still running
-      issues: write # and opens an issue when it has stopped, because GitHub's failure mail may reach nobody
     environment:
       name: github-pages
       url: https://waqasriyami.github.io/sea/
@@ -221,8 +217,3 @@ jobs:
       - name: Say so when the branch of the report card was damaged or could not be read
         if: needs.look.outputs.trouble == 'yes' || steps.card.outputs.trouble == 'yes'
         run: exit 1
-      - name: Is the alarm still running
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/watch.py partner
