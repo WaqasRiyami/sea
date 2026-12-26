@@ -1,5 +1,6 @@
-"""Is there anything to do this hour? Only Python itself is needed, so most hours cost a few seconds.
-The folder also holds card.json, the last good report card, put there by card.py.
+"""Is there anything to do this hour? Only Python itself is needed, so most starts cost a few seconds.
+The folder also holds card.json, the last good report card, put there by card.py, and status.json, the last visit.
+A scheduled start less than 45 minutes after the last visit is held back before any network request.
 Usage: due.py FOLDER_WITH_WHAT_IS_ON_THE_SITE EVENT PUBLIC_ADDRESS_ON"""
 import json, os, pathlib, sys, time, urllib.request
 
@@ -9,9 +10,16 @@ AIR = dict(ecmwf_ifs='ecmwf_ifs', gfs_global='ncep_gfs013', icon_global='dwd_ico
 
 def load(p):
     try:
-        return json.loads(pathlib.Path(p).read_text())
+        v = json.loads(pathlib.Path(p).read_text())
     except (OSError, ValueError):
         return {}
+    return v if isinstance(v, dict) else {}
+
+
+def when(p, key):
+    """Milliseconds from a JSON file; a missing, broken or non-numeric value counts as 0."""
+    v = load(p).get(key)
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
 def say(go, score):
@@ -23,7 +31,10 @@ def main(folder, event, on='yes'):
     if event == 'schedule' and on != 'yes':
         print('nothing to do until the public address is switched on'); return say(False, False)
     now, why = time.time() * 1000, []
-    have, last, card = load(f'{folder}/originals.json').get('models', {}), load(f'{folder}/status.json').get('at', 0), load(f'{folder}/card.json').get('made', 0)
+    last = when(f'{folder}/status.json', 'at')
+    if event == 'schedule' and now - 45 * 60_000 < last <= now:  # less than 45 minutes ago: held back, and nobody is asked
+        print('nothing to do: the last visit was less than 45 minutes ago'); return say(False, False)
+    have, card = load(f'{folder}/originals.json').get('models', {}), when(f'{folder}/card.json', 'made')
     if event != 'schedule':
         why.append(event)
     if now - last > 3 * 36e5:

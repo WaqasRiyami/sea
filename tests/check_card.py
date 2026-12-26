@@ -40,7 +40,7 @@ def main():
         def answer(url, timeout=0):
             asked.append(url); return io.BytesIO(json.dumps(dict(last_run_initialisation_time=T0 // 1000)).encode())
         real, due.urllib.request.urlopen = due.urllib.request.urlopen, answer; edge = T0 + int(6.5 * 864e5); pathlib.Path('old/originals.json').write_text(json.dumps(dict(models=run)))
-        for late, visit, go, score in ((-1, 0, 'no', 'no'), (0, 0, 'no', 'no'), (1, 0, 'no', 'yes'), (-1, 4, 'yes', 'no'), (0, 4, 'yes', 'no'), (1, 4, 'yes', 'yes')):
+        for late, visit, go, score in ((-1, 0, 'no', 'no'), (0, 0, 'no', 'no'), (1, 0, 'no', 'no'), (-1, 4, 'yes', 'no'), (0, 4, 'yes', 'no'), (1, 4, 'yes', 'yes')):
             clock[0] = edge + late; pathlib.Path('old/status.json').write_text(json.dumps(dict(at=clock[0] - visit * 3600_000))); pathlib.Path('old/card.json').write_bytes(good); r = quiet(due.main, 'old', 'schedule')[2]
             C.say(r == dict(go=go, score=score), f'{late:+d} ms from the limit, last visit {visit} h ago', r)
         os.remove('old/card.json'); C.say(quiet(due.main, 'old', 'schedule')[2]['score'] == 'yes', 'without any card a new one is due'); asked.clear(); quiet(due.main, 'old', 'schedule', 'no'); C.say(not asked, 'address switched off: nobody is asked'); due.urllib.request.urlopen = real; os.chdir(ROOT)
