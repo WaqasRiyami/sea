@@ -401,7 +401,72 @@ def main():
     world(NOW); refuse('GET', r'/actions/workflows/watch\.yml$', 500); r, out = quiet('partner')
     C(r == 0 and 'did not answer' in out, 'partner: GitHub does not answer: exit 0 and says so', out[-100:])
     world(NOW); refuse('GET', r'/actions/workflows/watch\.yml/runs', 500); r, out = quiet('partner')
-    C(r == 0 and 'did not answer' in out, 'partner: GitHub does not answer about runs: exit 0')
+    C(r == 0 and 'did not answer' in out and S['issues'] == [], 'partner: GitHub does not answer about runs: exit 0 and opens nothing')
+
+    # 10b. partner speaks when the alarm is dead: one sea-alarm-partner issue, quiet while open, Fixed and closed when alive again
+    def stale(hours=30):
+        return [run('success', 'schedule', 'completed', NOW - hours * H)]
+
+    def partner_issues():
+        return labelled('sea-alarm-partner')
+
+    world(NOW); S['runs']['watch.yml'] = stale(); r, out = quiet('partner'); pi = partner_issues()
+    C(r == 1 and 'more than 26' in out and len(S['issues']) == 1 and len(pi) == 1 and pi[0]['title'] == 'Sea page: the alarm itself has stopped'
+      and pi[0]['state'] == 'open' and [l['name'] for l in pi[0]['labels']] == ['sea-alarm-partner'] and [a['login'] for a in pi[0]['assignees']] == ['WaqasRiyami']
+      and '@WaqasRiyami' in pi[0]['body'] and 'the last finished scheduled run of watch.yml started 30.0 hours ago, more than 26' in pi[0]['body']
+      and watch.TODO in pi[0]['body'] and 'cannot say' in pi[0]['body'],
+      'partner dead: prints why, exits 1 and opens the one alarm-stopped issue, assigned and mentioned', pi[0]['title'] if pi else out[-120:])
+    r, out = quiet('partner'); pi = partner_issues()
+    C(r == 1 and 'more than 26' in out and len(S['issues']) == 1 and len(pi) == 1 and pi[0]['comments'] == 0 and pi[0]['state'] == 'open' and 'already reports' in out,
+      'partner dead again: stays quiet while the issue is open, still exit 1', out[-100:])
+    S['wf_state'] = 'disabled_manually'; r, out = quiet('partner'); pi = partner_issues()
+    C(r == 1 and 'switched off' in out and len(S['issues']) == 1 and pi[0]['comments'] == 0 and pi[0]['title'] == 'Sea page: the alarm itself has stopped',
+      'partner switched off while its issue is open: still quiet, exit 1')
+    S['wf_state'] = 'active'; S['runs']['watch.yml'] = [run('success', 'schedule', 'completed', NOW - 2 * H)]; r, out = quiet('partner'); pi = partner_issues()
+    last = pi[0]['thread'][-1]['body'] if pi and pi[0].get('thread') else ''
+    C(r == 0 and 'alarm is alive' in out and pi[0]['state'] == 'closed' and pi[0]['comments'] == 1 and last.startswith('Fixed: the alarm itself is running again') and 'started 30.0 hours ago' in last,
+      'partner alive again: one Fixed comment and the partner issue is closed', last[:100])
+    r, out = quiet('partner')
+    C(r == 0 and pi[0]['comments'] == 1 and len(S['issues']) == 1 and 'alarm is alive' in out, 'partner alive again next time: nothing more said')
+    world(NOW); S['wf_state'] = 'disabled_manually'; r, out = quiet('partner'); pi = partner_issues()
+    C(r == 1 and 'switched off' in out and len(S['issues']) == 1 and pi and pi[0]['title'] == 'Sea page: the alarm itself has stopped'
+      and 'switched off (state: disabled_manually)' in pi[0]['body'] and '@WaqasRiyami' in pi[0]['body'] and [a['login'] for a in pi[0]['assignees']] == ['WaqasRiyami'],
+      'partner switched off: same partner issue, with the reason', out[-120:])
+    S['wf_state'] = 'active'; S['runs']['watch.yml'] = stale(1); r, out = quiet('partner'); pi = partner_issues()
+    last = pi[0]['thread'][-1]['body'] if pi and pi[0].get('thread') else ''
+    C(r == 0 and pi[0]['state'] == 'closed' and 'switched off (state: disabled_manually)' in last, 'partner switched back on: the switched-off issue is closed with its reason', last[:120])
+    world(NOW); S['runs']['watch.yml'] = stale(); S['labels'].add('sea-alarm-partner')
+    S['issues'].append(dict(number=70, title='Sea page: the alarm itself has stopped', body='fake', state='open', labels=[{'name': 'sea-alarm-partner'}],
+                            user={'login': 'mallory'}, assignees=[], created_at=iso(NOW), comments=0))
+    r, out = quiet('partner'); mine = [x for x in partner_issues() if x['user']['login'] == watch.BOT]
+    C(r == 1 and len(mine) == 1 and mine[0]['number'] != 70 and S['issues'][0]['comments'] == 0 and S['issues'][0]['state'] == 'open',
+      "partner: a stranger's alarm-stopped issue is ignored", out[-100:])
+    world(NOW); S['runs']['watch.yml'] = [run('success', 'schedule', 'completed', NOW - 1 * H)]; S['labels'].add('sea-alarm-partner')
+    S['issues'].append(dict(number=71, title='fake', body='fake', state='open', labels=[{'name': 'sea-alarm-partner'}], user={'login': 'mallory'}, assignees=[], created_at=iso(NOW), comments=0))
+    r, out = quiet('partner')
+    C(r == 0 and len(S['issues']) == 1 and S['issues'][0]['state'] == 'open' and S['issues'][0]['comments'] == 0, "partner alive: a stranger's partner issue is not closed")
+    world(NOW); S['runs']['watch.yml'] = stale(); refuse('POST', r'/repos/WaqasRiyami/sea/issues$', 500); r, out = quiet('partner')
+    C(r == 1 and 'more than 26' in out and '::error::' in out and 'HTTP 500' in out and S['issues'] == [], 'partner dead and GitHub refuses the partner issue: reason printed, visible error, exit 1', out[-160:])
+    world(NOW); S['wf_state'] = 'disabled_manually'; S['owner'] = dict(login='sea-muscat-testing', type='Organization'); r, out = quiet('partner')
+    C(r == 1 and 'switched off' in out and 'ALARM_TO' in out and '::error::' in out and S['issues'] == [], 'partner dead with no one to assign: reason printed, visible error, exit 1', out[-140:])
+    world(NOW); S['runs']['watch.yml'] = stale(); refuse('GET', r'^/repos/WaqasRiyami/sea/issues$', 500); r, out = quiet('partner')
+    C(r == 1 and 'more than 26' in out and '::error::' in out and 'HTTP 500' in out, 'partner dead and GitHub refuses to list issues: reason printed, visible error, exit 1', out[-140:])
+    world(NOW); S['runs']['watch.yml'] = [run('success', 'workflow_dispatch', 'completed', NOW - 1 * H)]; r, out = quiet('partner')
+    C(r == 0 and S['issues'] == [] and not S['labels'], 'partner never scheduled: opens nothing, not even the label')
+
+    # 10c. check never touches sea-alarm-partner issues
+    world(SAT); S['labels'] |= {'sea-alarm-partner'}
+    S['issues'].append(dict(number=77, title='Sea page: the alarm itself has stopped', body='@WaqasRiyami old\n' + watch.marker(['old reason']), state='open',
+                            labels=[{'name': 'sea-alarm-partner'}], user={'login': watch.BOT}, assignees=[{'login': 'WaqasRiyami'}], created_at=iso(SAT), comments=0))
+    r, out = quiet('check'); p = S['issues'][0]
+    C(r == 0 and len(S['issues']) == 2 and p['state'] == 'open' and p['comments'] == 0 and len(tests()) == 1 and not any('/issues/77' in x[1] for x in S['log']),
+      'check all well, with its weekly test: never touches the open partner issue')
+    S['files']['status'] = None; r, out = quiet('check'); al = labelled('sea-alarm', 'open')
+    C(r == 0 and len(al) == 1 and p['state'] == 'open' and p['comments'] == 0 and not any('/issues/77' in x[1] for x in S['log']),
+      'check with a fault open: opens only its own issue, partner issue untouched')
+    S['files']['status'] = status(clock[0]); r, out = quiet('check')
+    C(r == 0 and al[0]['state'] == 'closed' and p['state'] == 'open' and p['comments'] == 0 and not any('/issues/77' in x[1] for x in S['log']),
+      'check all well again: closes only its own issue, partner issue still untouched')
 
     # 11. GitHub refusing a request: visible failure and a non-zero exit
     world(); S['files']['status'] = None; refuse('POST', r'/repos/WaqasRiyami/sea/issues$', 500); r, out = quiet('check')

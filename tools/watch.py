@@ -2,8 +2,9 @@
 At most one alarm issue is open (label sea-alarm, written by github-actions[bot]); it is opened for a new fault,
 commented on when the faults change, and closed with "Fixed: ..." when all is well again.
 Once a week, on the first check after 08:00 Muscat time (UTC+4) on Saturday, one test message is opened and closed.
+partner opens one sea-alarm-partner issue when the alarm itself has stopped and closes it when the alarm runs again.
 Usage: watch.py check     look now; if anything looks wrong look again after 2 minutes and speak only about what stayed wrong
-       watch.py partner   for the other workflow: is the alarm itself switched on and running on time?
+       watch.py partner   for the other workflow: is the alarm switched on and running on time? If not, open its issue and exit 1
        watch.py test      open and close one test message now (manual start)
 Needs the variables GH_TOKEN, GITHUB_REPOSITORY and SITE; ALARM_TO for an organisation repository."""
 import base64, datetime, http.client, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
@@ -20,6 +21,8 @@ MUSCAT = datetime.timezone(datetime.timedelta(hours=4))
 TODO = 'Open your Claude chat about the sea forecast and ask to look at this.'
 TRUST = 'Can the numbers on the page be trusted? No. Until this is fixed, the numbers on the page cannot be trusted.'
 TEST_TITLE = 'Sea page: weekly test, the alarm works'
+PARTNER_TITLE = 'Sea page: the alarm itself has stopped'
+PARTNER_TRUST = 'Can the numbers on the page be trusted? The alarm cannot say while it is not running. A problem with the page could go unnoticed.'
 SAFE = re.compile(r"[^A-Za-z0-9 .,;:'()\-/%+?!]")
 
 
@@ -315,6 +318,30 @@ def speak(faults, facts):
     print(f'alarm: issue #{cur["number"]} changed to: {title(faults)}')
 
 
+def partner_report(reason):
+    """One alarm-stopped issue of ours, opened once; while it is open, stay quiet."""
+    ours = bot_issues('sea-alarm-partner', 'open')
+    if ours:
+        print(f'partner: issue #{ours[0]["number"]} already reports the alarm has stopped; staying quiet')
+        return
+    who = target()
+    ensure_label('sea-alarm-partner', '5319e7', 'The sea forecast alarm itself has stopped')
+    body = '\n'.join([f'@{who} The sea forecast alarm itself has stopped.', '', 'What is wrong:', f'- {reason}', '', PARTNER_TRUST, '',
+                      'What to do: ' + TODO, '', marker([reason])])
+    j = need('POST', f'/repos/{repo()}/issues', {'title': PARTNER_TITLE, 'body': body, 'labels': ['sea-alarm-partner'], 'assignees': [who]})
+    print(f'partner: opened issue #{j.get("number") if type(j) is dict else "?"}: {PARTNER_TITLE}')
+
+
+def partner_fixed():
+    """The alarm is running again: on any open alarm-stopped issue of ours, one Fixed comment, then close it."""
+    for x in bot_issues('sea-alarm-partner', 'open'):
+        prev = marked(x.get('body')) or []
+        said = 'Fixed: the alarm itself is running again' + (f' (was: {"; ".join(prev)})' if prev else '')
+        need('POST', f'/repos/{repo()}/issues/{x["number"]}/comments', {'body': said})
+        need('PATCH', f'/repos/{repo()}/issues/{x["number"]}', {'state': 'closed'})
+        print(f'partner: issue #{x["number"]} said Fixed and is closed')
+
+
 def fetch(url, timeout=30):
     """The bytes of a web address, or None when it does not answer with a good answer."""
     try:
@@ -420,7 +447,9 @@ def check():
 
 
 def partner():
-    """For the other workflow: is the alarm switched on and did its last scheduled run finish within 26 hours?"""
+    """For the other workflow: is the alarm switched on and did its last scheduled run finish within 26 hours?
+    When it is dead, print why, open (once) the sea-alarm-partner issue and exit 1; when it runs again, say Fixed and
+    close that issue. Never scheduled, or GitHub does not answer: print it and exit 0, opening nothing."""
     try:
         wf = need('GET', f'/repos/{repo()}/actions/workflows/watch.yml')
     except Fail as e:
@@ -431,7 +460,9 @@ def partner():
         print('partner: GitHub did not say whether the alarm workflow is switched on')
         return 0
     if state != 'active':
-        print(f'partner: the alarm workflow watch.yml is switched off (state: {state})')
+        reason = f'the alarm workflow watch.yml is switched off (state: {state})'
+        print('partner:', reason)
+        partner_report(reason)
         return 1
     try:
         j = need('GET', f'/repos/{repo()}/actions/workflows/watch.yml/runs?event=schedule&status=completed&per_page=10')
@@ -459,8 +490,11 @@ def partner():
     age_ms = now_ms() - max(stamps)
     age = age_ms / HOUR
     if age_ms > PARTNER_OLD:
-        print(f'partner: the last finished scheduled run of watch.yml started {age:.1f} hours ago, more than 26')
+        reason = f'the last finished scheduled run of watch.yml started {age:.1f} hours ago, more than 26'
+        print('partner:', reason)
+        partner_report(reason)
         return 1
+    partner_fixed()
     print(f'partner: the alarm is alive; the last finished scheduled run started {max(age, 0):.1f} hours ago')
     return 0
 
