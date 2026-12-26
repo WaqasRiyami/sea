@@ -5,11 +5,24 @@ import base64, hashlib, json, pathlib, re, shutil, sys, time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / '_site'
 read = lambda n: (ROOT / n).read_text(encoding='utf-8')
+RELEASE = re.compile(r'\d+\.\d+(?:\.\d+)?')
+
+
+def check_release(page):
+    tags = re.findall(r'<meta\b[^>]*\sname="release"[^>]*>', page)
+    if not tags:
+        sys.exit('index.html: add one <meta name="release" content="2.1"> tag; none found')
+    if len(tags) > 1:
+        sys.exit(f'index.html: the release tag should appear once; found {len(tags)}')
+    m = re.search(r'\bcontent="([^"]*)"', tags[0]); value = m[1] if m else ''
+    if not RELEASE.fullmatch(value):
+        sys.exit(f'index.html: release should be a number like 2.1 or 2.1.3, not {value!r}')
 
 
 def main(data=None):
-    shutil.rmtree(OUT, ignore_errors=True); OUT.mkdir()
     page, css = read('index.html'), read('style.css')
+    check_release(page)
+    shutil.rmtree(OUT, ignore_errors=True); OUT.mkdir()
     js = '\n'.join(read(n) for n in re.findall(r'<script src="([^"]+)"></script>', page))
     assert '</script' not in js and '</style' not in css
     sha = lambda s: "'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'"

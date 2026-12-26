@@ -139,6 +139,11 @@ function curve(){ // 16 days at once: band from lowest to highest, line for the 
   ${sel<0?'':`<rect class="cs" x="${(dw*sel+1).toFixed(1)}" y="1.5" width="${(dw-2).toFixed(1)}" height="${ht-3}"/>`}${[1,2,3].map(k=>`<text x="${lx.toFixed(1)}" y="${(+y(k*s)+(k<3?-4:13)).toFixed(1)}">${+(k*s).toFixed(1)} ${u}</text>`).join('')}</svg>`}
 
 /* ---------- models, and what the numbers mean ---------- */
+function versionLine(){ // read from the page that is open, so it names the code really running here
+  const meta=n=>{const m=document.querySelector(`meta[name="${n}"]`);return m&&m.content.trim()||''};
+  const rel=meta('release'),code=meta('version');
+  if(!rel)return'';
+  return`<p class="foot ver">Version ${esc(rel)}<span class="vh">, ${code?'code ':''}</span><span aria-hidden="true"> · </span>${code?esc(code):'not built'}</p>`}
 function modelsScreen(){
   const G=S.G,side=S.side||{},sc=side.score&&plain(side.score.models)&&num(side.score.avg)?side.score:null,v=side.status&&num(side.status.at)?side.status:null,all=[...WAVE,...WIND].map(m=>G.st[m.id]),can=all.filter(s=>!s.none),use=can.filter(s=>s.use);
   const best=sc&&WAVE.filter(m=>num(sc.models[m.id])).sort((a,b)=>sc.models[a.id]-sc.models[b.id])[0];
@@ -154,7 +159,7 @@ function modelsScreen(){
   <h2 class="sec">Wind and weather</h2><ul class="ml">${WIND.map(row).join('')}</ul>
   <h2 class="sec">How they are checked</h2><p class="txt">At every refresh each model is tested: right place, right time, right units, possible values, and new enough. One that fails is left out, and the reason is shown here. The km after a name is the size of the squares the model works with.</p>
   ${v?`<p class="txt">Several times a day a robot opens this page like a phone. Last visit ${when(v.at)}: ${esc(v.note)}.</p>`:''}
-  <button class="big" data-do="help" data-k="help">What the numbers mean</button></div>`}
+  <button class="big" data-do="help" data-k="help">What the numbers mean</button>${versionLine()}</div>`}
 function helpScreen(){
   const m=S.tab==='fish'?'h':S.tab,st=M[m].step,a=AREAS[S.area];
   return`<div class="page"><h1>What the numbers mean</h1>
@@ -171,7 +176,7 @@ function helpScreen(){
   ['Where it is read',`${a.name}: ${a.spot}. Each model uses its closest real sea point, up to 11 km away.`],
   ['Fishing activity','Each fish group gets its own rating, then the groups are averaged. Wind between 04:00 and 13:00 counts for half and the moon for the other half. High and Low are the best and worst 30% of days in a full year of Al Sifah sea wind and moon. It has not been checked against catches in Oman.'],
   ['What the rating rests on','<a href="https://www.sciencedirect.com/science/article/abs/pii/S0165783607001634">Tuna and mahi</a> were caught best from new moon to first half moon, <a href="https://www.mdpi.com/2410-3888/10/6/257">kingfish</a> on dark nights, and a <a href="https://repository.library.noaa.gov/view/noaa/59593/noaa_59593_DS1.pdf">close relative of hammour</a> around the half moons. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2878315/">Calmer water went with better yellowfin catches</a>. These studies come from Australia, Vietnam and the Gulf of Mexico, and the moon effects are small. Not part of the rating, but useful to know: feeding usually peaks around first light and dusk, kingfish catches peaked near 27\u00a0°C in one study, and hammour prefers about 24 to 29\u00a0°C.'],
-  ['Where the data comes from','<a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), which passes on the forecasts of ECMWF, NOAA, DWD, M\u00e9t\u00e9o-France, the UK Met Office and Environment Canada. MFWAM also uses Copernicus Marine Service information. Tide gauge: IOC Sea Level Station Monitoring Facility. Forecasts can be wrong.']].map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></div>`}
+  ['Where the data comes from','<a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), which passes on the forecasts of ECMWF, NOAA, DWD, M\u00e9t\u00e9o-France, the UK Met Office and Environment Canada. MFWAM also uses Copernicus Marine Service information. Tide gauge: IOC Sea Level Station Monitoring Facility. Forecasts can be wrong.']].map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>${versionLine()}</div>`}
 
 /* ---------- putting it on screen ---------- */
 function notice(){
