@@ -151,6 +151,7 @@ jobs:
       pages: write
       id-token: write
       actions: read # the last step asks whether the weekly alarm is still running
+      issues: write # and opens an issue when it has stopped, because GitHub's failure mail may reach nobody
     environment:
       name: github-pages
       url: https://waqasriyami.github.io/sea/

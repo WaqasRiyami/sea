@@ -156,10 +156,15 @@ def main():
         steps = wf['jobs']['site']['steps']; a = steps[-1]; perms = wf['jobs']['site'].get('permissions', {})
         C.say(a.get('name') == 'Is the alarm still running' and a.get('if') == '${{ !cancelled() }}' and a.get('env', {}).get('GH_TOKEN') == '${{ github.token }}' and a.get('run') == 'python3 tools/watch.py partner' and perms.get('actions') == 'read',
               'the last step of the job "site" checks the alarm, even after a failure', a)
+        C.say(perms.get('issues') == 'write' and all((v.get('permissions') or {}).get('issues') != 'write' for name, v in wf['jobs'].items() if name != 'site') and (wf.get('permissions') or {}).get('issues') != 'write',
+              'only the job "site" may open an issue, so the alarm can say it has stopped', perms)
     else:
         alarm = r"- name: Is the alarm still running\n        if: \$\{\{ !cancelled\(\) \}\}\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n        run: python3 tools/watch\.py partner$"
         C.say(bool(re.search(alarm, site_job.rstrip())) and 'actions: read' in site_job.split('    steps:')[0],
               'the last step of the job "site" checks the alarm, even after a failure')
+        others = y.split('\n  site:\n')[0]
+        C.say('issues: write' in site_job.split('    steps:')[0] and 'issues: write' not in others,
+              'only the job "site" may open an issue, so the alarm can say it has stopped')
     return C.end()
 
 
