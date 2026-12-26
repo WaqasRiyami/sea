@@ -1,4 +1,5 @@
 ephem==4.2.1
 numpy==2.5.3
 playwright==1.63.0
+pymupdf==2.3
 requests==2.34.2
