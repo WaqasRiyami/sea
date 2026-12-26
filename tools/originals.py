@@ -203,9 +203,13 @@ def ecmwf_rebuild(mid, run):
 def ecmwf_fine(mid, run):
     if mid == 'ecmwf_wam' and utc(run).hour in (0, 12):
         try:
-            return ecmwf_chart(mid, run)
-        except LookupError as e:
-            print('   ', e, '- using the fine-grid file instead')
+            rows, pts = ecmwf_chart(mid, run)
+        except Exception as e:
+            why = ' '.join(str(e).split())
+            print(f'    {mid}: ecmwf_chart failed ({type(e).__name__}: {why}) - using the fine-grid file instead', flush=True)
+        else:
+            print(f'    {mid}: ECMWF chart used, {len(rows)} hours', flush=True)
+            return rows, pts
     return ecmwf_rebuild(mid, run)
 
 
