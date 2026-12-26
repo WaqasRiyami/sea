@@ -67,9 +67,10 @@ const days=()=>Array.from({length:DAYS},(_,i)=>addDay(today(),i));
 /* ---------- fetching: every model on its own, a few at once ---------- */
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function once(u,free){ // free: this site's own small files, not bound to the time limit of the visit
+  // no-cache: a browser's old copy of a run record would make a new forecast look different from the owner's file
   const c=new AbortController(),end=()=>c.abort(),t=setTimeout(end,free?1e4:2e4),all=free?null:S.all;
   if(all){if(all.signal.aborted){clearTimeout(t);throw Object.assign(new Error('out of time'),{again:0})}all.signal.addEventListener('abort',end)}
-  try{const r=await fetch(u,{signal:c.signal,...(free?{cache:'no-cache'}:{})});let j;try{j=await r.json()}catch{throw Object.assign(new Error('unreadable answer'),{again:1})}
+  try{const r=await fetch(u,{signal:c.signal,cache:'no-cache'});let j;try{j=await r.json()}catch{throw Object.assign(new Error('unreadable answer'),{again:1})}
     if(!r.ok||j.error)throw Object.assign(new Error(String(j.reason||'HTTP '+r.status)),{again:r.status>=500||(r.status===429&&!/daily|hourly/i.test(j.reason||''))});return j}
   catch(e){if(e.again===undefined)e.again=1;throw e}finally{clearTimeout(t);if(all)all.signal.removeEventListener('abort',end)}
 }

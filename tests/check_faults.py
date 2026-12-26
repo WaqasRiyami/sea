@@ -118,6 +118,10 @@ def main(p):
     for name, js in (('storage blocked', "Object.defineProperty(window,'localStorage',{get(){throw new Error('blocked')}})"), ('storage full', "Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')}"), ('saved copy damaged', "localStorage.setItem('sea3:sifah','{broken');localStorage.setItem('sea3:meta','[1,2');localStorage.setItem('sea3:side','7')"),
                      ('saved copy is nonsense', "localStorage.setItem('sea3:sifah',JSON.stringify({m:{gwam:{t:5,raw:{hourly:{time:'x'}}},sea:{t:9,raw:7}},tried:3}));localStorage.setItem('sea3:meta','{\"dwd_gwam\":{}}');localStorage.setItem('sea3:side','{\"originals\":{\"models\":[]}}')")):
         B = Bench(); B.open(p, init=js); C.say(B.counts()[0] == 6 and not B.err, name, B.err[:1] or B.stat()); B.b.close()
+    # the browser's own old copies: every answer is asked for anew
+    B = Bench(); pg = B.open(p, init="window.ASKED=[];const f0=window.fetch;window.fetch=(u,o)=>{window.ASKED.push([String(u),(o||{}).cache||'']);return f0(u,o)}"); asked = pg.evaluate('window.ASKED'); B.b.close()
+    kept = [u for u, c in asked if c not in ('no-cache', 'no-store')]; runs = [u for u, _ in asked if u.endswith('/static/meta.json')]
+    C.say(len(runs) == 12 and len(asked) > 24 and not kept, 'no run record, forecast or site file is taken from the browser\u2019s old copies', (len(asked), len(runs), kept[:2]))
     # impatience
     B = Bench(); pg = B.open(p); [pg.evaluate("a=>{const s=document.querySelector('#area');s.value=a;s.dispatchEvent(new Event('change',{bubbles:true}))}", a) for a in ('fahl', 'qurayyat', 'sifah', 'qurayyat', 'fahl', 'qurayyat')]; pg.wait_for_timeout(300); B.ready(); C.say(B.stat() == '11 models all checked' and pg.input_value('#area') == 'qurayyat', 'six quick changes of area: the last one wins', B.stat())
     pg.evaluate('window.FAST=0'); n = len(B.log); [pg.evaluate("document.querySelector('#refresh').click()") for _ in range(15)]; t = B.when(); C.say(len(B.log) == n and t == 'Already up to date', 'fifteen quick taps on Refresh ask the service nothing', t); C.say(not B.err, 'no page errors', B.err[:2]); B.b.close()

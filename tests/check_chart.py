@@ -97,7 +97,9 @@ def main():
     C.say(run == exp['run'] == RUN00, '00 UTC chart: the 25 Dec 00 UTC run', run)
     C.say(set(out) == set(exp['out']), '00 UTC chart: the same panels', sorted(out))
     for k in exp['out']:
-        C.say(out.get(k) == {int(t): v for t, v in exp['out'][k].items()}, f'00 UTC chart: {k} exactly as the unchanged reader read it')
+        old = {int(t): v for t, v in exp['out'][k].items()}; new = out.get(k, {})
+        gap = max(abs(new.get(t, 1e9) - v) for t, v in old.items())  # the last digits of the arithmetic differ between Windows and Linux
+        C.say(new.keys() == old.keys() and gap < 1e-6, f'00 UTC chart: {k} as the unchanged reader read it, at the same times and within a millionth', gap)
 
     # 3. a chart of another point is refused
     e = stopped(chart.read, PDF['sifah'], *PTS['fahl'])
