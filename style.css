@@ -103,6 +103,7 @@ main{flex:1;width:100%}main:focus{outline:0}
 .hl{padding:0 14px}.hl dt{font-weight:600;font-size:15.5px;margin-top:12px}.hl dd{font-size:14.5px;line-height:1.42;color:var(--soft);max-width:60ch}
 .foot{padding:12px 14px 14px;font-size:13.5px;line-height:1.45;color:var(--soft)}
 .foot p+p{margin-top:6px}
+.ver{overflow-wrap:anywhere}
 .big{display:block;margin:4px 14px 0;height:46px;line-height:46px;font-weight:600;font-size:15.5px;text-decoration:underline;text-decoration-color:var(--pink);text-decoration-thickness:2px;text-underline-offset:4px}
 
 /* average, low to high, one model */
