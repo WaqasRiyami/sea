@@ -149,7 +149,7 @@ function modelsScreen(){
     if(f){more.push(`Covers until ${nice(iso(mct(f.end)))}`);if(f.part&&f.long)more.push(`This run reaches ${nice(iso(mct(f.part)))}; later days come from the ${stamp(f.long)} run`)}
     if(s.use)more.push(...s.notes);
     return`<li><details><summary>${ic}<b>${m.name}</b><span class="r">${f?(f.run?stamp(f.run):'Time unknown'):''}</span>${I.go}${chk}<span class="r">${off?`off by ${off.toFixed(2)} m`:''}</span></summary><p>${more.join('. ')}.</p></details></li>`};
-  return`<div class="page"><h1>Models: ${use.length} of ${can.length} in use</h1><p class="txt">On the right: when the forecast was made. A tick: its numbers here equal the agency\u2019s own file, compared at every refresh. Tap a model for more.</p>
+  return`<div class="page"><h1>Models: ${use.length} of ${can.length} in use</h1><p class="txt">On the right: when the forecast was made. A tick: its numbers here equal the agency\u2019s own file. A dash: not compared yet, often because the forecast is new. Tap a model for more.</p>
   <h2 class="sec">Waves</h2>${sc?`<p class="txt gapb">\u201cOff by\u201d: how far it usually was from waves measured by satellite off Muscat in the last ${sc.days} days, in the first hours of a forecast. Days ahead are less sure. Closest: ${best.name}. All six averaged: ${sc.avg.toFixed(2)} m.</p>`:''}<ul class="ml">${WAVE.map(row).join('')}</ul>
   <h2 class="sec">Wind and weather</h2><ul class="ml">${WIND.map(row).join('')}</ul>
   <h2 class="sec">How they are checked</h2><p class="txt">At every refresh each model is tested: right place, right time, right units, possible values, and new enough. One that fails is left out, and the reason is shown here. The km after a name is the size of the squares the model works with.</p>
@@ -200,8 +200,11 @@ function draw(){
   for(const k of['wm','sm'])if(!AREAS[S.area].w[S[k]])S[k]=MODEL[S[k]].twin||'ncep_gfswave016';
   const a=document.activeElement,k=a&&a.dataset?a.dataset.k||a.dataset.do:'';
   progress();$('area').value=S.area;$('back').hidden=!(side||(p==='day'&&!wide));$('refresh').classList.toggle('on',S.busy);
-  const can=[...WAVE,...WIND].map(m=>S.G.st[m.id]).filter(s=>!s.none),use=can.filter(s=>s.use),sure=!S.busy||use.length===can.length,bad=use.some(s=>s.same&&s.same.state==='bad');
-  $('mod').className='mod'+(sure&&(use.length<can.length||bad)?' late':'');$('mod').innerHTML=(sure?(use.length<can.length||bad?I.bad:I.ok):I.no)+`<span>${use.length} of ${can.length}<br>models</span>${I.go}`;
+  const can=[...WAVE,...WIND].map(m=>S.G.st[m.id]).filter(s=>!s.none),use=can.filter(s=>s.use),sure=!S.busy||use.length===can.length;
+  // the mark at the top: a tick only when every model is there and equals its owner's own file; a dash while some are not compared yet; ! when one differs or is left out
+  const at=x=>use.filter(s=>(s.same||{}).state===x).length,same=at('same'),bad=at('bad'),out=can.length-use.length,all=`${can.length} models<br>`;
+  const[ic,says]=!sure||!use.length?[sure?I.bad:I.no,`${use.length} of ${can.length}<br>models`]:bad?[I.bad,`${all}${bad} differ${bad>1?'':'s'}`]:out?[I.bad,`${all}${out} left out`]:same===can.length?[I.ok,all+'all checked']:[I.no,`${all}${same} checked`];
+  $('mod').className='mod'+(ic===I.bad?' late':'');$('mod').innerHTML=`${ic}<span>${says}</span>${I.go}`;
   $('tabs').hidden=side;$('tabs').innerHTML=TABS.map(([i,n])=>`<button data-do="tab:${i}" data-k="t${i}"${i===S.tab?' aria-current="true"':''}>${n}</button>`).join('');
   $('views').hidden=side;$('views').innerHTML=fishy&&p!=='day'&&!wide?`<p>${season(today())}</p>`:VIEWS.map(([i,n])=>`<button data-do="view:${i}" data-k="v${i}" aria-pressed="${i===S.view}">${n}</button>`).join('');
   const list=()=>caption()+(fishy?fishTable():table());

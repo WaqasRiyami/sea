@@ -31,7 +31,7 @@ header{display:contents}
 .when{font-size:13.5px;color:var(--soft);line-height:1.2;white-space:nowrap;position:relative;pointer-events:none}
 .rt{display:flex;align-items:center}
 .mod{display:flex;align-items:center;gap:6px;height:48px;padding:0 8px;font-size:14px;font-weight:600;line-height:1.1;text-align:left}
-.mod svg{color:var(--ok)}.mod.late svg{color:var(--pink)}.mod .go,.ml .go{color:var(--soft)}
+.mod svg{color:var(--ok)}.mod svg.no{color:var(--soft)}.mod.late svg{color:var(--pink)}.mod .go,.ml .go{color:var(--soft)}
 .ref{width:48px;height:48px;display:grid;place-items:center}.ref.on svg{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
 #msg{background:var(--pink);color:var(--onpink);padding:9px 14px;font-size:15px;line-height:1.35;font-weight:500}#msg:empty{display:none}#msg.quiet{background:var(--panel);color:var(--soft);padding:6px 14px;font-size:13.5px;font-weight:400}
 
@@ -113,7 +113,8 @@ main{flex:1;width:100%}main:focus{outline:0}
 
 @media(max-width:383px){.cap{gap:6px}.cap p{font-size:13px;letter-spacing:-.015em}.key{margin:0 3px 0 5px}}
 @media(max-width:374px){.t td{font-size:18.5px}.t.st td{font-size:13.5px;letter-spacing:-.02em}.t.st .lg{font-size:12px;letter-spacing:-.03em}}
-@media(max-width:359px){.t thead th:first-child{width:26%}.f thead th:first-child{width:53px}.d.f thead th:first-child{width:60px}.t td{font-size:16.5px}.t .dir{font-size:14.5px}.t.f td,.t.f .dir{font-size:12.5px;letter-spacing:-.03em}.t.d.f td{font-size:12px;letter-spacing:-.05em}.t.st td{font-size:12.5px;letter-spacing:-.03em}.t.st .lg{font-size:11px;letter-spacing:-.04em}.t.fi td{font-size:14px}.when{font-size:12px;letter-spacing:-.01em}.fi thead th{font-size:12.5px}.mod{font-size:13px;gap:4px;padding:0 2px}.ref{width:40px}#back{width:36px}.t tbody th{font-size:13.5px;padding-left:4px}.t th button{margin-left:-4px;padding-left:4px}.d tbody th{font-size:13px}.t td small{font-size:10.5px}.tabs button{font-size:14px;padding:0 3px}.cap p,.same{font-size:12.5px}.sel{font-size:15px}}
+@media(max-width:383px){.mod{padding:0 2px;gap:3px;font-size:13px}}
+@media(max-width:359px){.t thead th:first-child{width:26%}.f thead th:first-child{width:53px}.d.f thead th:first-child{width:60px}.t td{font-size:16.5px}.t .dir{font-size:14.5px}.t.f td,.t.f .dir{font-size:12.5px;letter-spacing:-.03em}.t.d.f td{font-size:12px;letter-spacing:-.05em}.t.st td{font-size:12.5px;letter-spacing:-.03em}.t.st .lg{font-size:11px;letter-spacing:-.04em}.t.fi td{font-size:14px}.when{font-size:12px;letter-spacing:-.01em}.fi thead th{font-size:12.5px}.mod{gap:3px}.ref{width:40px}#back{width:36px}.t tbody th{font-size:13.5px;padding-left:4px}.t th button{margin-left:-4px;padding-left:4px}.d tbody th{font-size:13px}.t td small{font-size:10.5px}.tabs button{font-size:14px;padding:0 3px}.cap p,.same{font-size:12.5px}.sel{font-size:15px}}
 @media(min-width:560px){.f thead th:first-child{width:64px}.d.f thead th:first-child{width:96px}.t.f td,.t.f .dir,.t.st td,.t.st .lg{font-size:16px;letter-spacing:0}.t tbody th{font-size:16px}.d tbody th{font-size:15.5px}}
 /* wide screens: the 16 days on the left, the chosen day on the right */
 @media(min-width:940px){body{padding-inline:max(0px,calc(50vw - 610px))}.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-items:start}.duo>:first-child{position:sticky;top:58px}.views{justify-content:center}.views button{max-width:200px}.tabs button{flex:0 0 auto;padding:0 18px}.t{--rh:34px}}

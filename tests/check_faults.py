@@ -27,7 +27,7 @@ def times(v, f):
 
 def main(p):
     C = Tally('Faults'); g = 'gwam'
-    B = Bench(); pg = B.open(p); C.say(B.msg() == '' and B.stat() == '12 of 12 models' and B.counts()[0] == 6, 'a normal day', B.stat())
+    B = Bench(); pg = B.open(p); C.say(B.msg() == '' and B.stat() == '12 models all checked' and B.counts()[0] == 6, 'a normal day', B.stat())
 
     def wave_(name, fault, n, why=None, notes=None, m=g):
         B.fault = fault if isinstance(fault, dict) else {m: fault}; B.refresh(); P = B.panel()[m]; k = B.counts()[0]
@@ -79,10 +79,18 @@ def main(p):
     wave_('run announced ten minutes ago, numbers not there yet: no alarm', {g: heights(lambda i, x: round(x + .05, 2)), 'meta:dwd_gwam': lambda j: j.update(last_run_availability_time=int(NOW.timestamp()) - 600)}, 6); C.say(st(g) == 'newer', 'waits instead of warning', st(g))
     B.b.close()
 
+    # the mark at the top: a tick only when all 12 equal their owners' files, a dash while some are not compared yet, ! when one differs or is left out
+    MARK = "()=>{const h=document.querySelector('#mod').innerHTML;return h.includes('M2.5 8.5l')?'tick':h.includes('M4 8h8')?'dash':'!'}"; newer = lambda j: j.update({k: j[k] + 43200 for k in ('last_run_initialisation_time', 'last_run_availability_time', 'data_end_time')})
+    up = heights(lambda i, x: round(x + .03, 2)); less = copy.deepcopy(F['originals']); del less['models']['gwam']
+    for name, data, fault, mark, text in (('all 12 checked', None, {}, 'tick', '12 models all checked'), ('no owner file at all', dict(score=None), {}, 'dash', '12 models 0 checked'), ('one owner file missing', dict(originals=less), {}, 'dash', '12 models 11 checked'),
+                                          ('only one checked', None, {'meta:' + m: newer for m in F['meta'] if m != 'cmc_gem_gdps_15km'}, 'dash', '12 models 1 checked'), ('one differs', None, {e: up}, '!', '12 models 1 differs'), ('two differ', None, {e: up, 'ecmwf_wam': up}, '!', '12 models 2 differ'),
+                                          ('one left out', None, {g: heights(lambda i, x: 0.0)}, '!', '12 models 1 left out'), ('one differs while another is not compared', dict(originals=less), {e: up}, '!', '12 models 1 differs')):
+        B = Bench(**(data or {})); B.fault = fault; pg = B.open(p); m = pg.evaluate(MARK); C.say((m, B.stat()) == (mark, text) and not B.err, 'mark: ' + name, f'{m} | {B.stat()}'); B.b.close()
+
     # the site's spare copy
     spare = F['backup']; both = dict(originals=F['originals'], backup=spare); X = {m: 429 for m in WIND}
-    B = Bench(**both); B.fault = dict(X); pg = B.open(p); C.say(B.stat() == '12 of 12 models' and 'own copy' in B.msg() and pg.get_attribute('#msg', 'class') == 'quiet' and all(B.panel()[m]['state'] == 'same' for m in WIND), 'wind refused: spare copy used, calm note, still equal to the owners', B.msg()); B.do('tab:ws'); C.say(B.counts()[0] == 6, 'wind table is full', B.counts()[:4]); B.b.close()
-    B = Bench(**both); B.fault = {'*': 503, 'meta:*': 'abort'}; B.open(p); C.say(B.stat() == '12 of 12 models' and 'own copy' in B.msg() and 'waves and' not in B.when(), 'whole service down: everything from the spare copy', B.msg()); B.b.close()
+    B = Bench(**both); B.fault = dict(X); pg = B.open(p); C.say(B.stat() == '12 models all checked' and 'own copy' in B.msg() and pg.get_attribute('#msg', 'class') == 'quiet' and all(B.panel()[m]['state'] == 'same' for m in WIND), 'wind refused: spare copy used, calm note, still equal to the owners', B.msg()); B.do('tab:ws'); C.say(B.counts()[0] == 6, 'wind table is full', B.counts()[:4]); B.b.close()
+    B = Bench(**both); B.fault = {'*': 503, 'meta:*': 'abort'}; B.open(p); C.say(B.stat() == '12 models all checked' and 'own copy' in B.msg() and 'waves and' not in B.when(), 'whole service down: everything from the spare copy', B.msg()); B.b.close()
     late = copy.deepcopy(both); late['backup']['made'] -= 20 * 3600 * 1000
     B = Bench(**late); B.fault = dict(X); pg = B.open(p); C.say('out of date' in B.msg() and pg.get_attribute('#msg', 'class') == '', 'spare copy 20 hours old: loud note with its age', B.msg()); B.b.close()
     B = Bench(**late); pg = B.open(p); B.fault = dict(X); pg.clock.fast_forward(3600 * 1000); B.refresh(); C.say('Showing the saved copy from Tue 22 Dec, 20:21' in B.msg() and 'own copy' not in B.msg(), 'the phone\u2019s newer copy wins over an older spare copy', B.msg()); B.b.close()
@@ -111,7 +119,7 @@ def main(p):
                      ('saved copy is nonsense', "localStorage.setItem('sea3:sifah',JSON.stringify({m:{gwam:{t:5,raw:{hourly:{time:'x'}}},sea:{t:9,raw:7}},tried:3}));localStorage.setItem('sea3:meta','{\"dwd_gwam\":{}}');localStorage.setItem('sea3:side','{\"originals\":{\"models\":[]}}')")):
         B = Bench(); B.open(p, init=js); C.say(B.counts()[0] == 6 and not B.err, name, B.err[:1] or B.stat()); B.b.close()
     # impatience
-    B = Bench(); pg = B.open(p); [pg.evaluate("a=>{const s=document.querySelector('#area');s.value=a;s.dispatchEvent(new Event('change',{bubbles:true}))}", a) for a in ('fahl', 'qurayyat', 'sifah', 'qurayyat', 'fahl', 'qurayyat')]; pg.wait_for_timeout(300); B.ready(); C.say(B.stat() == '11 of 11 models' and pg.input_value('#area') == 'qurayyat', 'six quick changes of area: the last one wins', B.stat())
+    B = Bench(); pg = B.open(p); [pg.evaluate("a=>{const s=document.querySelector('#area');s.value=a;s.dispatchEvent(new Event('change',{bubbles:true}))}", a) for a in ('fahl', 'qurayyat', 'sifah', 'qurayyat', 'fahl', 'qurayyat')]; pg.wait_for_timeout(300); B.ready(); C.say(B.stat() == '11 models all checked' and pg.input_value('#area') == 'qurayyat', 'six quick changes of area: the last one wins', B.stat())
     pg.evaluate('window.FAST=0'); n = len(B.log); [pg.evaluate("document.querySelector('#refresh').click()") for _ in range(15)]; t = B.when(); C.say(len(B.log) == n and t == 'Already up to date', 'fifteen quick taps on Refresh ask the service nothing', t); C.say(not B.err, 'no page errors', B.err[:2]); B.b.close()
     return C.end()
 
