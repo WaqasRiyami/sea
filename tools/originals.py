@@ -1,10 +1,11 @@
 """Reads every weather agency's OWN files for the run the page is showing, at the page's own grid points.
 The page compares them with its live numbers and shows a tick, or a warning in pink.
 Usage: originals.py OUT.json [PREVIOUS.json] [BACKUP.json]"""
-import bz2, io, json, math, re, sys, threading, time, traceback
+import bz2, io, json, math, sys, threading, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 import eccodes as ec, numpy as np
 from sea import *
+from chart import read as read_chart
 import bulk
 
 P = page()
@@ -133,38 +134,9 @@ def ecmwf_open(mid, run):
 
 
 # ---- ECMWF 9 km: the control run ("all run at ~9km") drawn as real lines in ECMWF's own chart, so it can be read exactly
-MONTHS = 'January February March April May June July August September October November December'.split()
-
-
 def chart(la, lo):
-    import pymupdf
     j = json.loads(get('https://charts.ecmwf.int/opencharts-api/v1/products/opencharts_meteogram/', epsgram='classical_wave', lat=la, lon=lo, station_name='check', format='pdf', timeout=90))
-    p = pymupdf.open(stream=get(j['data']['link']['href']), filetype='pdf')[0]
-    W = [(w[4], (w[1] + w[3]) / 2, w[0]) for w in p.get_text('words')]; txt = ' '.join(w[0] for w in W); G = p.get_drawings()
-    m = re.search(r'(\d{1,2}) (\w+) (\d{4}) (\d\d) UTC', txt); pt = re.search(r'([\d.]+)°N ([\d.]+)°E', txt)
-    run = int(dt.datetime(int(m[3]), MONTHS.index(m[2]) + 1, int(m[1]), int(m[4]), tzinfo=UTC).timestamp())
-    assert abs(float(pt[1]) - la) < .011 and abs(float(pt[2]) - lo) < .011, ('another point', pt[0])
-    flat = [(i[1], i[2]) for g in G for i in g['items'] if i[0] == 'l' and abs(i[1].y - i[2].y) < .02]
-    col = {}
-    for a, b in flat:  # the dotted line at every midnight gives the time scale
-        if .3 < abs(a.x - b.x) < .5:
-            x = round((a.x + b.x) / 2, 2); col[x] = col.get(x, 0) + 1
-    X = sorted(x for x, n in col.items() if n > .6 * max(col.values())); x0, step = X[0], (X[-1] - X[0]) / (len(X) - 1)
-    assert len(X) == 11 and max(abs(np.diff(X) - step)) < .05, X
-    marks = sorted({round((a.y + b.y) / 2, 2) for a, b in flat if 4 < abs(a.x - b.x) < 8 and abs(max(a.x, b.x) - x0) < .6})
-    L = [(min(marks, key=lambda k: abs(k - y)), float(w)) for w, y, x in W if re.fullmatch(r'\d+(\.\d+)?', w) and x0 - 29 < x < x0 - 2 and min(abs(k - y) for k in marks) < 2]
-    titles = [(y, w) for w, y, x in W if w in ('Speed', 'height', 'Direction', 'Period')]; out = {}
-    for y, w in titles:
-        if w == 'Direction':
-            continue
-        end = min([z for z, _ in titles if z > y + 5] + [600]); lab = sorted((a, v) for a, v in L if y < a < end)
-        line = [g for g in G if g.get('color') and [round(c, 2) for c in g['color']] == [0, 0, 1] and len(g['items']) > 10 and y < g['items'][0][1].y < end]
-        assert len(lab) > 1 and len(line) == 1, (w, lab, len(line))
-        k, c = np.polyfit([a for a, _ in lab], [v for _, v in lab], 1)
-        assert max(abs(k * a + c - v) for a, v in lab) < .003 * abs(lab[0][1] - lab[-1][1]) + 1e-6, lab
-        q = [line[0]['items'][0][1]] + [i[2] for i in line[0]['items']]
-        out[w] = {run + round((a.x - x0) / step * 24) * HOUR: float(k * a.y + c) for a in q}
-    return run, out
+    return read_chart(get(j['data']['link']['href']), la, lo)
 
 
 def ecmwf_chart(mid, run):
