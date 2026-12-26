@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 * * * *' # every hour; most hours stop after a few seconds because no model has a new run
+    - cron: '7,22,37,52 * * * *' # at minutes 7, 22, 37 and 52 of every hour; GitHub skips many starts, so due.py holds a visit back until 45 minutes after the last one
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,12 @@ jobs:
         run: python tests/check_offline.py
       - name: The weekly report card never goes back to an older one
         run: python tests/check_card.py
+      - name: The agency's chart, midnight and noon
+        run: python tests/check_chart.py
+      - name: When the background check runs and what it says
+        run: python tests/check_background.py
+      - name: The alarm rules
+        run: python tests/check_watch.py
 
   look:
     needs: test
@@ -144,6 +150,7 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      actions: read # the last step asks whether the weekly alarm is still running
     environment:
       name: github-pages
       url: https://waqasriyami.github.io/sea/
@@ -160,7 +167,7 @@ jobs:
           python3 tools/card.py pick new/score.json
       - name: What is on the site now
         run: |
-          for f in originals backup; do curl -sf -m 60 "${SITE}data/$f.json" -o "old/$f.json" || rm -f "old/$f.json"; done
+          for f in originals backup status; do curl -sf -m 60 "${SITE}data/$f.json" -o "old/$f.json" || rm -f "old/$f.json"; done
           ls -la old
       - uses: actions/setup-python@v7
         with:
@@ -178,7 +185,7 @@ jobs:
         continue-on-error: true
         run: |
           python tools/build.py new
-          python tools/visit.py _site new/status.json new
+          python tools/visit.py _site new/status.json new old/status.json
       - name: Put the page together
         run: |
           python3 tools/card.py pick new/score.json # once more, because the steps above take minutes
@@ -211,3 +218,8 @@ jobs:
       - name: Say so when the branch of the report card was damaged or could not be read
         if: needs.look.outputs.trouble == 'yes' || steps.card.outputs.trouble == 'yes'
         run: exit 1
+      - name: Is the alarm still running
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/watch.py partner
