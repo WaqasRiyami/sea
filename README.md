@@ -6,15 +6,17 @@ A free, view-only web page for three fishing areas near Muscat: Al Sifah, Al Fah
 
 It asks up to six wave models and six wind models for the next 16 days, tests each answer, and shows the average, the lowest and highest, or one model exactly as its owner publishes it. Tap a day for its curve, wind, tide, sun, moon and fishing activity. Nothing about the visitor is stored or sent anywhere.
 
+[How the numbers are made](METHODS.md): the models, the formulas, the checks and their limits.
+
 ## How it stays right
 
 | What | How |
 | --- | --- |
 | Every refresh | Each model is tested on the phone: right place, right time, right units, possible values, new enough. One that fails is left out and the page says why. |
 | Every new run | GitHub reads the owners' own files (ECMWF, NOAA, DWD, Météo-France through Copernicus, the UK Met Office, Environment Canada) and the page compares them with its live numbers. |
-| Every hour | A workflow looks for new runs, refreshes a spare copy of all models, and lets a robot open the page like a phone. |
+| Several times a day | A workflow looks for new runs, refreshes a spare copy of all models, and lets a robot open the page like a phone. It is set to start four times an hour, but GitHub often starts it late or skips it. |
 | Every week | Each wave model is compared with waves measured by satellites off Muscat. |
-| Every change | About 71,000 checks run first. The page is published only when all of them pass. |
+| Every change | More than 70,000 checks run first. The page is published only when all of them pass. |
 
 ## What is where
 
@@ -25,6 +27,7 @@ It asks up to six wave models and six wind models for the next 16 days, tests ea
 | `tide.js` | the tide at the Qurayyat gauge as 24 regular parts, 2026 to 2036 |
 | `sw.js` | keeps the page on the phone for days without signal |
 | `tools/` | the owners' numbers, the spare copy, the report card, the robot, the build |
+| `METHODS.md` | how every number is made |
 | `tests/` | the checks, with one frozen moment of real answers |
 | `.github/workflows/site.yml` | runs all of it |
 | branch `report-card` | the last weekly report card, one file; only the workflow writes it, through `tools/card.py` |
